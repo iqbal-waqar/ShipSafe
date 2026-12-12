@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShipSafe</title>
+  <meta name="description" content="Late-delivery risk prediction with a production-grade MLOps lifecycle">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📦</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#predict">
+      <span class="brand-mark">📦</span>
+      <span class="brand-text">ShipSafe</span>
+      <span class="brand-sub">late-delivery risk · MLOps</span>
+    </a>
+    <nav class="nav" id="nav">
+      <a href="#predict" data-view="predict">Predict</a>
+      <a href="#performance" data-view="performance">Performance</a>
+      <a href="#monitoring" data-view="monitoring">Monitoring</a>
+      <a href="#history" data-view="history">Model history</a>
+    </nav>
+    <div class="status" id="api-status">
+      <span class="dot"></span><span class="status-text">connecting…</span>
+    </div>
+    <button class="icon-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">◐</button>
+  </header>
+
+  <main class="main">
+
+    <!-- ============================================================ PREDICT -->
+    <section class="view" id="view-predict">
+      <div class="view-head">
+        <h1>Predict a delivery</h1>
+        <p>Raw request in, risk out. The API builds features inside the registered model, never here.</p>
+      </div>
+      <div class="grid-2">
+        <form class="card" id="predict-form" novalidate>
+          <h2>Delivery</h2>
+          <div class="field-grid">
+            <label>Driver ID
+              <input name="driver_id" value="D001" pattern="^D\d+$" required>
+              <small>Try an unknown driver like D99999</small>
+            </label>
+            <label>Delivery ID <span class="muted">(optional)</span>
+              <input name="delivery_id" placeholder="P00042">
+            </label>
+            <label>Pickup date (Karachi)
+              <input name="date" type="date" required>
+            </label>
+            <label>Pickup time (Karachi)
+              <input name="time" type="time" required>
+            </label>
+            <label>Distance (km)
+              <input name="distance_km" type="number" min="0.1" max="100" step="0.1" value="6.2" required>
+            </label>
+            <label>Parcel weight (kg)
+              <input name="parcel_weight_kg" type="number" min="0" max="50" step="0.1" value="2.0" required>
+            </label>
+          </div>
+          <label class="switch">
+            <input type="checkbox" name="raining">
+            <span class="slider"></span>
+            <span>Raining</span>
+          </label>
+          <div class="hour-presets">
+            <span class="muted">Quick hours:</span>
+            <button type="button" data-hour="08:30">08:30 rush</button>
+            <button type="button" data-hour="13:00">13:00 quiet</button>
+            <button type="button" data-hour="18:00">18:00 rush</button>
+            <button type="button" data-hour="22:00">22:00 night</button>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn primary" id="predict-btn">Score delivery</button>
+            <span class="muted" id="predict-utc"></span>
+          </div>
+          <p class="error" id="predict-error" hidden></p>
+        </form>
+
+        <div class="card result-card" id="result-card">
+          <h2>Risk</h2>
+          <div class="result-empty" id="result-empty">
+            <div class="gauge-placeholder"></div>
+            <p>Score a delivery to see its late-risk probability, band, and the exact features the model used.</p>
+          </div>
+          <div class="result" id="result" hidden>
+            <div class="gauge-wrap">
+              <canvas id="gauge" width="260" height="150"></canvas>
+              <div class="gauge-label">
+                <div class="gauge-value" id="gauge-value">—</div>
+                <div class="gauge-band" id="gauge-band">—</div>
+              </div>
+            </div>
+            <p class="result-note" id="result-note"></p>
+            <h3>Features the model saw</h3>
+            <table class="table compact" id="feature-table"></table>
+            <p class="muted small" id="result-meta"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Recent predictions</h2>
+        <table class="table" id="recent-table">
+          <thead><tr><th>Time</th><th>Delivery</th><th>Driver</th><th>p(late)</th><th>Band</th><th>Model</th></tr></thead>
+          <tbody><tr><td colspan="6" class="muted">No predictions yet</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ======================================================== PERFORMANCE -->
+    <section class="view" id="view-performance" hidden>
+      <div class="view-head">
+        <h1>Model performance</h1>
+        <p>The honest offline score, the live score, and the story of how the first model went wrong.</p>
+      </div>
+      <div class="kpis" id="perf-kpis">
+        <div class="kpi"><span class="kpi-label">Production version</span><span class="kpi-value" id="kpi-version">—</span></div>
+        <div class="kpi"><span class="kpi-label">Honest test AUC</span><span class="kpi-value" id="kpi-auc">—</span><span class="kpi-sub" id="kpi-auc-sub"></span></div>
+        <div class="kpi"><span class="kpi-label">Baseline AUC</span><span class="kpi-value" id="kpi-baseline">—</span><span class="kpi-sub">logistic regression</span></div>
+        <div class="kpi"><span class="kpi-label">Tested on</span><span class="kpi-value small" id="kpi-test-range">—</span><span class="kpi-sub" id="kpi-train-range"></span></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Before and after</h2>
+          <span class="muted">each bug switched on or off, scored on the real first live week</span>
+        </div>
+        <div class="grid-2">
+          <div>
+            <canvas id="diag-chart" height="260"></canvas>
+          </div>
+          <table class="table" id="diag-table">
+            <thead><tr><th>Variant</th><th>Offline</th><th>Live</th><th>Gap</th><th>Late in "low"</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card plot-card"><h3>ROC curve (test, October)</h3><img id="plot-roc" alt="ROC curve"></div>
+        <div class="card plot-card"><h3>Calibration (test, October)</h3><img id="plot-cal" alt="Calibration curve"></div>
+        <div class="card plot-card"><h3>Permutation importance</h3><img id="plot-imp" alt="Feature importance"></div>
+      </div>
+
+      <div class="card">
+        <h2>Provenance of the production model</h2>
+        <dl class="dl" id="provenance"></dl>
+      </div>
+    </section>
+
+    <!-- ========================================================= MONITORING -->
+    <section class="view" id="view-monitoring" hidden>
+      <div class="view-head">
+        <h1>Monitoring</h1>
+        <p>Feature drift, prediction drift, live accuracy and alerts. The hour check alone catches the original timezone bug.</p>
+      </div>
+      <div class="banner" id="mon-banner"><span class="pill">—</span><span id="mon-banner-text">Loading report…</span></div>
+
+      <div class="kpis">
+        <div class="kpi"><span class="kpi-label">Predictions logged</span><span class="kpi-value" id="kpi-preds">—</span></div>
+        <div class="kpi"><span class="kpi-label">Outcomes recorded</span><span class="kpi-value" id="kpi-outcomes">—</span></div>
+        <div class="kpi"><span class="kpi-label">Live AUC</span><span class="kpi-value" id="kpi-live-auc">—</span><span class="kpi-sub" id="kpi-live-sub"></span></div>
+        <div class="kpi"><span class="kpi-label">Mean p(late)</span><span class="kpi-value" id="kpi-mean-p">—</span><span class="kpi-sub" id="kpi-mean-p-sub"></span></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Feature drift (PSI)</h2><span class="muted">live vs reference window</span></div>
+          <canvas id="drift-chart" height="240"></canvas>
+          <div class="legend"><span><i class="sw stable"></i>stable &lt; 0.10</span><span><i class="sw drifting"></i>drifting</span><span><i class="sw drifted"></i>drifted ≥ 0.25</span></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Late rate per risk band</h2><span class="muted">live deliveries with outcomes</span></div>
+          <canvas id="band-chart" height="240"></canvas>
+          <p class="muted small">Low-risk band should stay under 15%. The original model's was 18.5%.</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Prediction volume per day</h2>
+          <canvas id="volume-chart" height="200"></canvas>
+        </div>
+        <div class="card">
+          <h2>Alerts</h2>
+          <ul class="alerts" id="alerts"><li class="muted">None</li></ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Drift detail</h2>
+        <table class="table" id="drift-table">
+          <thead><tr><th>Feature</th><th>PSI</th><th>KS p-value</th><th>Reference mean</th><th>Live mean</th><th>Status</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============================================================ HISTORY -->
+    <section class="view" id="view-history" hidden>
+      <div class="view-head">
+        <h1>Model history</h1>
+        <p>Every version ever trained: promoted or refused, and why. Nothing reaches production without beating what's already there.</p>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Registry</h2>
+          <div class="row-actions">
+            <button class="btn" id="reload-btn">Reload production model</button>
+            <button class="btn danger" id="rollback-btn" disabled>Roll back to previous</button>
+          </div>
+        </div>
+        <p class="muted small" id="history-note"></p>
+        <div class="timeline" id="timeline"></div>
+      </div>
+      <div class="card">
+        <h2>How the gate decides</h2>
+        <ol class="steps">
+          <li><b>Same exam paper.</b> The candidate, the current production model and a logistic baseline are all scored on the same October deliveries, sent exactly as the dispatch app sends them.</li>
+          <li><b>Beat the baseline.</b> A fancy model that loses to logistic regression is not worth deploying.</li>
+          <li><b>Beat production by ≥ 0.005 AUC</b> with calibration (Brier) not worse. Ties and noise do not redeploy.</li>
+          <li><b>Every decision is logged</b> as tags on the run and the version. The displaced model keeps the <code>previous</code> alias for one-command rollback.</li>
+        </ol>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <span>ShipSafe · <span id="footer-api">API</span></span>
+    <span><a href="/docs" target="_blank" rel="noopener">Swagger</a> · <a href="http://localhost:5000" target="_blank" rel="noopener">MLflow</a> · <a href="http://localhost:4200" target="_blank" rel="noopener">Prefect</a></span>
+  </footer>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="../js/api.js"></script>
+  <script src="../js/charts.js"></script>
+  <script src="../js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+# ShipSafe configuration. Every path, date and threshold lives here.
+# Environment variables override selected values (see src/shipsafe/config.py).
+
+project:
+  name: shipsafe
+  timezone: Asia/Karachi
+
+paths:
+  raw_data: data/raw/deliveries.csv
+  live_data: data/live/production_week1.csv
+  prediction_store: data/predictions.db
+  reports_dir: reports
+
+mlflow:
+  tracking_uri: sqlite:///mlflow.db        # override with MLFLOW_TRACKING_URI
+  experiment: shipsafe-late-delivery
+  model_name: shipsafe-late-delivery
+  production_alias: production
+  previous_alias: previous
+
+features:
+  columns: [hour, distance_km, parcel_weight_kg, raining, driver_late_rate, driver_deliveries]
+  driver_rate_smoothing_k: 5              # pseudo-observations pulled toward the global rate
+
+split:
+  train_end: "2026-09-15"                 # train: pickup < train_end
+  valid_end: "2026-10-01"                 # valid: train_end <= pickup < valid_end
+  test_end: "2026-11-01"                  # test:  valid_end <= pickup < test_end
+
+model:                                    # chosen on the validation window, see docs/diagnosis.md
+  max_iter: 200
+  learning_rate: 0.05
+  max_depth: 2
+  min_samples_leaf: 100
+  l2_regularization: 5.0
+  random_state: 0
+  categorical_features: [hour]            # hour is a label, not a quantity
+
+promotion:
+  min_auc_gain_over_production: 0.005
+  min_auc_gain_over_baseline: 0.0
+  max_brier_regression: 0.0               # Brier may not get worse by more than this
+  bootstrap_samples: 200                  # for the AUC confidence interval that is logged
+
+serving:
+  risk_bands:
+    low: 0.15                             # p_late <  0.15  -> low
+    medium: 0.35                          # p_late <  0.35  -> medium, else high
+  max_batch_size: 1000
+
+monitoring:
+  psi_warn: 0.10
+  psi_alert: 0.25
+  min_drifted_features_for_alert: 2
+  prediction_mean_shift_alert: 0.30       # relative shift of mean p_late vs training
+  live_auc_drop_alert: 0.05               # live AUC may not fall more than this below test AUC
+  low_band_late_rate_alert: 0.15
+  unknown_driver_share_alert: 0.10

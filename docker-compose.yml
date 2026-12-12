@@ -1,0 +1,92 @@
+# One command starts everything:  docker compose up --build
+#
+#   mlflow     localhost:5000   tracking server + model registry
+#   api        localhost:8000   FastAPI prediction service (/docs for Swagger)
+#   dashboard  localhost:8501   Streamlit UI
+#   prefect    localhost:4200   pipeline scheduler UI (profile: orchestration)
+#
+# The first `api` start trains a model if the registry is empty (see command).
+
+x-common-env: &common-env
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+  SHIPSAFE_API_URL: http://api:8000
+  SHIPSAFE_API_KEY: ${SHIPSAFE_API_KEY:-}
+  SHIPSAFE_PREDICTION_STORE: /app/state/predictions.db
+  SHIPSAFE_REPORTS_DIR: /app/reports
+  SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+
+services:
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.18.0
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts --serve-artifacts
+    ports: ["5000:5000"]
+    volumes: ["mlflow-data:/mlflow"]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:5000/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  trainer:
+    build: .
+    environment: *common-env
+    depends_on:
+      mlflow: { condition: service_healthy }
+    volumes: ["shipsafe-state:/app/state", "shipsafe-reports:/app/reports"]
+    # Train only if there is no production model yet, then exit.
+    command: >
+      sh -c "python -c 'from shipsafe.tracking import setup_mlflow, production_version as p; setup_mlflow(); raise SystemExit(0 if p() else 1)'
+             || python -m shipsafe.train --run-name compose-bootstrap"
+    restart: "no"
+
+  api:
+    build: .
+    environment: *common-env
+    depends_on:
+      mlflow: { condition: service_healthy }
+      trainer: { condition: service_completed_successfully }
+    ports: ["8000:8000"]
+    volumes: ["shipsafe-state:/app/state", "shipsafe-reports:/app/reports"]
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    environment:
+      <<: *common-env
+      MLFLOW_UI_URL: http://localhost:5000
+    depends_on:
+      api: { condition: service_healthy }
+    ports: ["8501:8501"]
+    volumes: ["shipsafe-state:/app/state", "shipsafe-reports:/app/reports"]
+    command: streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
+    restart: unless-stopped
+
+  prefect:
+    image: prefecthq/prefect:3-latest
+    profiles: ["orchestration"]
+    command: prefect server start --host 0.0.0.0
+    ports: ["4200:4200"]
+    volumes: ["prefect-data:/root/.prefect"]
+
+  scheduler:
+    build: .
+    profiles: ["orchestration"]
+    environment:
+      <<: *common-env
+      PREFECT_API_URL: http://prefect:4200/api
+    depends_on:
+      prefect: { condition: service_started }
+      api: { condition: service_healthy }
+    volumes: ["shipsafe-state:/app/state", "shipsafe-reports:/app/reports"]
+    command: python pipelines/training_flow.py --serve
+    restart: unless-stopped
+
+volumes:
+  mlflow-data:
+  shipsafe-state:
+  shipsafe-reports:
+  prefect-data:

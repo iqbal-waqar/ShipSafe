@@ -1,0 +1,33 @@
+# environments and secrets
+.venv/
+.env
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# mlflow / runtime state (recreated by `make train`)
+mlflow.db
+mlruns/
+mlartifacts/
+reports/
+data/predictions.db
+driver_stats.csv
+
+# legacy exercise state
+legacy/mlflow.db
+legacy/mlruns/
+legacy/driver_stats.csv
+
+# editors / os
+.vscode/
+.idea/
+.DS_Store
