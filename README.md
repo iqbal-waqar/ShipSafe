@@ -93,7 +93,8 @@ shipsafe/
 │   ├── train.py                 train, log provenance, register, gate
 │   ├── promote.py               promotion gate and rollback
 │   ├── tracking.py              MLflow setup, data hash, git commit, registry lookups
-│   ├── store.py                 prediction / outcome / alert store (SQLite)
+│   ├── store.py                 prediction / outcome / alert / notification store (SQLAlchemy: SQLite or PostgreSQL)
+│   ├── notify.py                risk-band email templates, SMTP delivery with dry-run
 │   └── monitor.py               drift, live accuracy, alerts, HTML report
 ├── api/main.py                  FastAPI: /predict, /predict/batch, /outcome, /health, /model-info, /reload,
 │                                /models, /monitoring/latest, /predictions/summary, /diagnosis, /plots, /rollback
@@ -131,6 +132,23 @@ shipsafe/
 | `test_run_records_date_ranges_and_data_hash` | provenance tags on run and version | lost traceability |
 | `test_invalid_request_returns_422` (×7) | bad input rejected | bad input data |
 | `test_monitoring_catches_the_original_timezone_bug` | shifted hours → ALERT | silent failure |
+
+## Databases
+
+Two relational stores, both selected by a connection URL, so nothing changes in code between
+environments:
+
+| Store | Local default | Docker Compose | Production (Azure) |
+|---|---|---|---|
+| MLflow metadata: runs, metrics, versions, aliases | `sqlite:///mlflow.db` | bundled `postgres` container, db `mlflow` | Azure Database for PostgreSQL, db `mlflow` |
+| Prediction store: predictions, outcomes, alerts, notifications | `sqlite:///data/predictions.db` | bundled `postgres` container, db `shipsafe` | Azure Database for PostgreSQL, db `shipsafe` |
+
+Set `SHIPSAFE_DATABASE_URL` and `MLFLOW_TRACKING_URI` in `.env` to point at any PostgreSQL. The store
+is tested on both engines (`make test-postgres`), CI runs the store tests against a real PostgreSQL
+16 service, and `make db-check` verifies a connection without printing the password. Setup steps
+for Azure, including the cheap tier to pick, are in [docs/azure_postgres.md](docs/azure_postgres.md).
+Model artifacts (the pyfunc, plots) are files under `mlruns/`; in production they belong in Azure
+Blob Storage via the MLflow server's `--artifacts-destination`.
 
 ## Web frontend
 

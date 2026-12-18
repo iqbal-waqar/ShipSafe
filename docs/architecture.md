@@ -37,7 +37,8 @@ prediction so the monitor can measure live accuracy and feed drift back into ret
 | Packaging | `src/shipsafe/model.py` | MLflow pyfunc = estimator + driver history + metadata |
 | Promotion gate | `src/shipsafe/promote.py` | after every training run; rollback |
 | Provenance | `src/shipsafe/tracking.py` | data hash, git commit, registry lookups |
-| Prediction store | `src/shipsafe/store.py` | SQLite (`predictions`, `outcomes`, `alerts`) |
+| Prediction store | `src/shipsafe/store.py` | SQLAlchemy; SQLite locally, PostgreSQL in Compose and on Azure (`predictions`, `outcomes`, `alerts`, `notifications`) |
+| Notifications | `src/shipsafe/notify.py` | risk-band email templates (text + HTML), SMTP with dry-run |
 | API | `api/main.py` | `uvicorn`, Docker service `api` |
 | Monitoring | `src/shipsafe/monitor.py` | `make monitor`, Prefect task; HTML + JSON reports |
 | Orchestration | `pipelines/training_flow.py` | Prefect flow, weekly cron, works without Prefect too |
@@ -74,6 +75,7 @@ same path, which is what the promotion gate does when it compares a candidate wi
 
 | | Local dev | Docker Compose | CI |
 |---|---|---|---|
-| MLflow | `sqlite:///mlflow.db`, artifacts in `mlruns/` | `mlflow` service on :5000 | temp sqlite per test session |
-| Store | `data/predictions.db` | volume `shipsafe-state` | temp dir |
+| MLflow | `sqlite:///mlflow.db`, artifacts in `mlruns/` | `mlflow` service on :5000 backed by the `postgres` container | temp sqlite per test session |
+| Store | `sqlite:///data/predictions.db` | `postgres` container, db `shipsafe` | temp sqlite, plus PostgreSQL 16 service for `test_store.py` |
+| Production | | | Azure Database for PostgreSQL for both, Blob Storage for artifacts (see `docs/azure_postgres.md`) |
 | API key | unset (open) | `SHIPSAFE_API_KEY` from `.env` | n/a |

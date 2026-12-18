@@ -23,6 +23,7 @@ _TMP.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("MLFLOW_TRACKING_URI", f"sqlite:///{_TMP / 'mlflow.db'}")
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 os.environ.setdefault("SHIPSAFE_PREDICTION_STORE", str(_TMP / "predictions.db"))
+os.environ.setdefault("SHIPSAFE_DATABASE_URL", f"sqlite:///{_TMP / 'predictions.db'}")
 os.environ.setdefault("SHIPSAFE_REPORTS_DIR", str(_TMP / "reports"))
 os.environ.setdefault("MLFLOW_ARTIFACT_ROOT", (_TMP / "mlruns").as_uri())
 # Tests never send real email: blank SMTP vars so a developer's .env cannot leak in

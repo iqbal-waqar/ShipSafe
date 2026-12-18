@@ -19,6 +19,15 @@ import yaml
 PROJECT_ROOT = Path(os.environ.get("SHIPSAFE_ROOT", Path(__file__).resolve().parents[2]))
 CONFIG_PATH = Path(os.environ.get("SHIPSAFE_CONFIG", PROJECT_ROOT / "config" / "config.yaml"))
 
+# Load <project>/.env before anything reads the environment, so the API, training, monitoring
+# and scripts all see the same database URLs and secrets. Real environment variables win.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+except ImportError:  # pragma: no cover
+    pass
+
 
 @dataclass(frozen=True)
 class Paths:

@@ -23,7 +23,10 @@ def setup_mlflow() -> str:
     mlflow.set_tracking_uri(settings.mlflow.tracking_uri)
     if mlflow.get_experiment_by_name(settings.mlflow.experiment) is None:
         artifact_root = os.environ.get("MLFLOW_ARTIFACT_ROOT")
-        if artifact_root is None and settings.mlflow.tracking_uri.startswith("sqlite:"):
+        # Direct database URIs (sqlite, postgresql, mysql) have no artifact server, so pin the
+        # artifact folder to the project instead of whatever the current directory happens to be.
+        # An http(s) tracking *server* manages artifacts itself.
+        if artifact_root is None and not settings.mlflow.tracking_uri.startswith("http"):
             artifact_root = (PROJECT_ROOT / "mlruns").as_uri()
         try:
             mlflow.create_experiment(settings.mlflow.experiment, artifact_location=artifact_root)

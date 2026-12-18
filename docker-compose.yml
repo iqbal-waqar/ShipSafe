@@ -11,17 +11,40 @@ x-common-env: &common-env
   MLFLOW_DISABLE_AGENT_HINT: "1"
   SHIPSAFE_API_URL: http://api:8000
   SHIPSAFE_API_KEY: ${SHIPSAFE_API_KEY:-}
-  SHIPSAFE_PREDICTION_STORE: /app/state/predictions.db
+  # Prediction store and MLflow metadata both live in PostgreSQL. To use a managed server
+  # (Azure Database for PostgreSQL) instead of the local container, set these two URLs in .env.
+  SHIPSAFE_DATABASE_URL: ${SHIPSAFE_DATABASE_URL:-postgresql+psycopg://shipsafe:${POSTGRES_PASSWORD:-shipsafe}@postgres:5432/shipsafe}
   SHIPSAFE_REPORTS_DIR: /app/reports
   SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shipsafe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shipsafe}
+      POSTGRES_DB: shipsafe
+    # second database for MLflow metadata
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shipsafe -d shipsafe"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
   mlflow:
     image: ghcr.io/mlflow/mlflow:v3.18.0
+    depends_on:
+      postgres: { condition: service_healthy }
     command: >
-      mlflow server --host 0.0.0.0 --port 5000
-      --backend-store-uri sqlite:////mlflow/mlflow.db
-      --artifacts-destination /mlflow/artifacts --serve-artifacts
+      sh -c "pip install -q 'psycopg[binary]' &&
+             mlflow server --host 0.0.0.0 --port 5000
+             --backend-store-uri ${MLFLOW_BACKEND_URI:-postgresql+psycopg://shipsafe:${POSTGRES_PASSWORD:-shipsafe}@postgres:5432/mlflow}
+             --artifacts-destination /mlflow/artifacts --serve-artifacts"
     ports: ["5000:5000"]
     volumes: ["mlflow-data:/mlflow"]
     healthcheck:
@@ -73,6 +96,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  pg-data:
   mlflow-data:
   shipsafe-state:
   shipsafe-reports:

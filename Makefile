@@ -29,8 +29,8 @@ serve:  ## run the API + web frontend on :8000 (UI at /, Swagger at /docs)
 frontend:  ## open the web frontend in the browser (API must be running)
 	xdg-open http://localhost:8000/ 2>/dev/null || open http://localhost:8000/
 
-mlflow-ui:  ## open the MLflow UI on :5000
-	.venv/bin/mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
+mlflow-ui:  ## open the MLflow UI on :5000 (uses MLFLOW_TRACKING_URI from .env, else local sqlite)
+	.venv/bin/mlflow ui --port 5000 --backend-store-uri "$$($(PY) -c 'from dotenv import dotenv_values; import os; print(os.environ.get("MLFLOW_TRACKING_URI") or dotenv_values(".env").get("MLFLOW_TRACKING_URI") or "sqlite:///mlflow.db")')"
 
 monitor:  ## drift + live accuracy report on the live file
 	$(PY) -m shipsafe.monitor
@@ -82,7 +82,13 @@ up-all:  ## also start Prefect server + weekly scheduler
 down:  ## stop everything
 	docker compose --profile orchestration down
 
+db-check:  ## verify the configured prediction-store and MLflow databases (reads .env)
+	$(PY) scripts/check_db.py
+
+test-postgres:  ## run the store tests against PostgreSQL (set SHIPSAFE_TEST_DATABASE_URL)
+	$(PY) -m pytest -q tests/test_store.py
+
 reset:  ## delete local MLflow store, artifacts, prediction store and reports
 	rm -rf mlflow.db mlruns reports data/predictions.db
 
-.PHONY: help venv train train-worse check-live diagnose serve frontend mlflow-ui monitor monitor-store replay rollback pipeline prefect-ui schedule test test-fast lint format audit docker-build up up-all down reset
+.PHONY: help venv train train-worse check-live diagnose serve frontend mlflow-ui monitor monitor-store replay rollback pipeline prefect-ui schedule test test-fast test-postgres db-check lint format audit docker-build up up-all down reset

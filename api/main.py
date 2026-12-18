@@ -43,14 +43,6 @@ from shipsafe.tracking import (
 
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 
-# Load .env (SMTP credentials, API key) if present; real environment variables win.
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv(PROJECT_ROOT / ".env", override=False)
-except ImportError:  # pragma: no cover
-    pass
-
 log = logging.getLogger("shipsafe.api")
 logging.basicConfig(
     level=logging.INFO,
@@ -276,7 +268,9 @@ def reload_model():
 
 @app.get("/stats")
 def stats():
-    return store.counts() if store else {}
+    if store is None:
+        return {}
+    return {**store.counts(), "database": store.info()}
 
 
 # ------------------------------------------------------------------------------ frontend data
