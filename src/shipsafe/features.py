@@ -1,4 +1,4 @@
-"""The ONE feature pipeline. Training, the promotion gate, the API and the dashboard all call
+"""The ONE feature pipeline. Training, the promotion gate, the API and the web UI all call
 :func:`build_features`; nothing else may compute a model input.
 
 Design rules that fix the original failure:
@@ -189,7 +189,7 @@ class DriverHistory:
         return (late_prior + k * self.global_late_rate) / (n_prior + k)
 
     def snapshot(self) -> pd.DataFrame:
-        """Latest per-driver totals, for dashboards and drift checks (not used for prediction)."""
+        """Latest per-driver totals, for the web UI and drift checks (not used for prediction)."""
         last = self.events.groupby("driver_id").tail(1).set_index("driver_id")
         out = last[["n_after", "late_after"]].rename(
             columns={"n_after": "deliveries", "late_after": "late"}

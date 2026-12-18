@@ -124,6 +124,82 @@ def test_frontend_is_served(api_client):
     assert api_client.get("/app/css/styles.css").status_code == 200
 
 
+# ------------------------------------------------------------------------------ notifications
+def test_notify_preview_picks_template_by_band(api_client):
+    pred = api_client.post("/predict", json={**GOOD, "delivery_id": "T-notify"}).json()
+    r = api_client.get(f"/notify/preview/{pred['request_id']}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["risk_band"] == pred["risk_band"]
+    assert "T-notify" in body["subject"] and "T-notify" in body["body"]
+    assert body["dry_run"] is True  # no SMTP credentials in tests
+
+
+def test_notify_dry_run_is_logged(api_client, monkeypatch):
+    monkeypatch.delenv("SMTP_USER", raising=False)
+    monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+    pred = api_client.post("/predict", json={**GOOD, "delivery_id": "T-notify-2"}).json()
+    r = api_client.post(
+        "/notify", json={"request_id": pred["request_id"], "to_email": "ops@example.com"}
+    )
+    assert r.status_code == 200 and r.json()["status"] == "dry_run"
+    rows = api_client.get("/notifications").json()
+    assert rows and rows[0]["to_email"] == "ops@example.com" and rows[0]["status"] == "dry_run"
+
+
+def test_notify_sends_through_smtp_when_configured(api_client, monkeypatch):
+    """A fake SMTP server proves the real path is exercised without touching Gmail."""
+    import smtplib
+
+    sent = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            sent["host"] = host
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self):
+            sent["tls"] = True
+
+        def login(self, user, password):
+            sent["login"] = (user, password)
+
+        def send_message(self, msg):
+            sent["to"] = msg["To"]
+            sent["subject"] = msg["Subject"]
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setenv("SMTP_USER", "dispatch@example.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "app-password")
+    pred = api_client.post("/predict", json={**GOOD, "delivery_id": "T-notify-3"}).json()
+    r = api_client.post(
+        "/notify", json={"request_id": pred["request_id"], "to_email": "cust@example.com"}
+    )
+    assert r.status_code == 200 and r.json()["status"] == "sent"
+    assert (
+        sent["to"] == "cust@example.com"
+        and sent["tls"]
+        and sent["login"][0] == "dispatch@example.com"
+    )
+    assert "T-notify-3" in sent["subject"]
+
+
+def test_notify_rejects_bad_email_and_unknown_request(api_client):
+    assert (
+        api_client.post("/notify", json={"request_id": "x", "to_email": "not-an-email"}).status_code
+        == 422
+    )
+    assert (
+        api_client.post("/notify", json={"request_id": "nope", "to_email": "a@b.co"}).status_code
+        == 404
+    )
+
+
 def test_rollback_without_previous_is_409(api_client):
     r = api_client.post("/rollback", json={"reason": "pytest"})
     assert r.status_code in (200, 409)

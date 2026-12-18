@@ -33,7 +33,6 @@ make train           # train, log to MLflow, register, run the promotion gate
 make check-live      # score the first live week through the production model
 make test            # 53 tests, ~30 s, with coverage
 make serve           # FastAPI + web UI on http://localhost:8000  (Swagger at /docs)
-make dashboard       # Streamlit on http://localhost:8501 (alternative UI)
 make mlflow-ui       # MLflow on http://localhost:5000
 ```
 
@@ -41,7 +40,7 @@ Or everything in containers:
 
 ```bash
 cp .env.example .env
-docker compose up --build                       # mlflow :5000, api :8000, dashboard :8501
+docker compose up --build                       # mlflow :5000, api + web UI :8000
 docker compose --profile orchestration up       # + Prefect server :4200 and the weekly scheduler
 ```
 
@@ -51,7 +50,7 @@ starts with a production model.
 ## What "production ready" means here
 
 1. **One feature pipeline.** `build_features()` in `src/shipsafe/features.py` is the only place a
-   model input is computed. Training, the promotion gate, the API and the dashboard all call it.
+   model input is computed. Training, the promotion gate, the API and the web UI all call it.
    The registered model is an MLflow `pyfunc` that carries the feature code, the driver history and
    the estimator, so serving sends raw requests and nothing else.
 2. **No leakage.** A driver's late rate uses only deliveries strictly before the pickup being
@@ -102,7 +101,6 @@ shipsafe/
 │   ├── html/index.html          Predict · Performance · Monitoring · Model history
 │   ├── css/styles.css           design tokens, light/dark theme, responsive layout
 │   └── js/ api.js · charts.js · app.js   API client, dependency-free canvas charts, views
-├── dashboard/app.py             Streamlit alternative to the web UI
 ├── pipelines/training_flow.py   Prefect flow (validate → train → gate → monitor → notify)
 ├── scripts/
 │   ├── check_live.py            offline vs live AUC for any version
@@ -155,7 +153,7 @@ Light and dark theme follow the OS, with a toggle. To point the UI at a differen
    and the features the model saw. Try an unknown driver and a rush-hour time.
 2. **Performance** page: the before/after table, ROC and calibration, late rate per band.
 3. MLflow at :5000: two runs, the refused v1 and the promoted v2, date ranges and data hash as tags.
-4. `make train-worse`: a model on two weak features. The gate refuses it; the dashboard **Model
+4. `make train-worse`: a model on two weak features. The gate refuses it; the **Model
    history** page shows "refused" and why.
 5. `make replay` then **Monitoring** page: drift bars, live AUC, prediction volume.
 6. Show the Prefect flow (`--profile orchestration`) and the green CI run on GitHub.

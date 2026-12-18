@@ -32,8 +32,8 @@ jobs:
 
       - name: Lint
         run: |
-          ruff check src api tests scripts pipelines dashboard
-          black --check src api tests scripts pipelines dashboard
+          ruff check src api tests scripts pipelines
+          black --check src api tests scripts pipelines
 
       - name: Unit tests (fast)
         run: pytest -m "not slow" -q

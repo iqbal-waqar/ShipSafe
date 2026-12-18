@@ -115,7 +115,7 @@ def load_settings(path: Path = CONFIG_PATH) -> Settings:
 
     tracking_uri = os.environ.get("MLFLOW_TRACKING_URI", raw["mlflow"]["tracking_uri"])
     # A relative sqlite path is resolved against the project root so that every
-    # entry point (tests, API, dashboard, Prefect) talks to the same registry.
+    # entry point (tests, API, web UI, Prefect) talks to the same registry.
     if tracking_uri.startswith("sqlite:///") and not tracking_uri.startswith("sqlite:////"):
         tracking_uri = f"sqlite:///{_abs(tracking_uri.removeprefix('sqlite:///'))}"
 

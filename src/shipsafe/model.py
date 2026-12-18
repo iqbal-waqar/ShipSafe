@@ -28,7 +28,7 @@ class LateDeliveryModel(mlflow.pyfunc.PythonModel):
         self.history = DriverHistory.load(context.artifacts[ARTIFACT_HISTORY])
         self.metadata = json.loads(Path(context.artifacts[ARTIFACT_METADATA]).read_text())
 
-    # Exposed so the gate, tests and dashboard can reuse the exact serving path.
+    # Exposed so the gate, tests and the API can reuse the exact serving path.
     def features(self, raw: pd.DataFrame) -> pd.DataFrame:
         return build_features(raw, self.history)
 

@@ -7,238 +7,335 @@
   <meta name="description" content="Late-delivery risk prediction with a production-grade MLOps lifecycle">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📦</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../css/styles.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/styles.css?v=7">
 </head>
 <body>
-  <header class="topbar">
+<div class="shell">
+
+  <!-- ================================================================ SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <button class="collapse-btn" id="collapse-btn" title="Collapse sidebar" aria-label="Collapse sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
     <a class="brand" href="#predict">
-      <span class="brand-mark">📦</span>
-      <span class="brand-text">ShipSafe</span>
-      <span class="brand-sub">late-delivery risk · MLOps</span>
+      <span class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
+      </span>
+      <span class="brand-text">ShipSafe<small>Late-delivery risk · MLOps</small></span>
     </a>
+
     <nav class="nav" id="nav">
-      <a href="#predict" data-view="predict">Predict</a>
-      <a href="#performance" data-view="performance">Performance</a>
-      <a href="#monitoring" data-view="monitoring">Monitoring</a>
-      <a href="#history" data-view="history">Model history</a>
+      <span class="nav-label">Operate</span>
+      <a href="#predict" data-view="predict" title="Predict">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M4.9 4.9l2.8 2.8M2 12h4M4.9 19.1l2.8-2.8M12 22v-4M19.1 19.1l-2.8-2.8M22 12h-4M19.1 4.9l-2.8 2.8"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Predict</span>
+      </a>
+      <a href="#monitoring" data-view="monitoring" title="Monitoring">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+        <span>Monitoring</span>
+        <em class="nav-badge" id="nav-alert-badge" hidden></em>
+      </a>
+      <span class="nav-label">Model</span>
+      <a href="#performance" data-view="performance" title="Performance">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-6"/></svg>
+        <span>Performance</span>
+      </a>
+      <a href="#history" data-view="history" title="Model history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>Model history</span>
+      </a>
+      <span class="nav-label">Tools</span>
+      <a href="/docs" target="_blank" rel="noopener" class="ext" title="API docs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M8 12h8"/></svg>
+        <span>API docs</span>
+      </a>
+      <a href="http://localhost:5000" target="_blank" rel="noopener" class="ext" title="MLflow">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>
+        <span>MLflow</span>
+      </a>
+      <a href="http://localhost:4200" target="_blank" rel="noopener" class="ext" title="Prefect">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Prefect</span>
+      </a>
     </nav>
-    <div class="status" id="api-status">
-      <span class="dot"></span><span class="status-text">connecting…</span>
+
+    <div class="sidebar-foot">
+      <div class="status" id="api-status"><span class="dot"></span><span class="status-text">connecting…</span></div>
+      <div class="sidebar-model" id="sidebar-model">—</div>
+      <button class="theme-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
+        <span>Theme</span>
+      </button>
     </div>
-    <button class="icon-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">◐</button>
-  </header>
+  </aside>
 
-  <main class="main">
-
-    <!-- ============================================================ PREDICT -->
-    <section class="view" id="view-predict">
-      <div class="view-head">
-        <h1>Predict a delivery</h1>
-        <p>Raw request in, risk out. The API builds features inside the registered model, never here.</p>
+  <!-- ================================================================ CONTENT -->
+  <div class="content">
+    <header class="pagebar">
+      <button class="menu-btn" id="menu-btn" aria-label="Menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div class="pagebar-title">
+        <span class="eyebrow" id="page-eyebrow">Live service</span>
+        <h1 id="page-title">Predict a delivery</h1>
       </div>
-      <div class="grid-2">
-        <form class="card" id="predict-form" novalidate>
-          <h2>Delivery</h2>
-          <div class="field-grid">
-            <label>Driver ID
-              <input name="driver_id" value="D001" pattern="^D\d+$" required>
-              <small>Try an unknown driver like D99999</small>
-            </label>
-            <label>Delivery ID <span class="muted">(optional)</span>
-              <input name="delivery_id" placeholder="P00042">
-            </label>
-            <label>Pickup date (Karachi)
-              <input name="date" type="date" required>
-            </label>
-            <label>Pickup time (Karachi)
-              <input name="time" type="time" required>
-            </label>
-            <label>Distance (km)
-              <input name="distance_km" type="number" min="0.1" max="100" step="0.1" value="6.2" required>
-            </label>
-            <label>Parcel weight (kg)
-              <input name="parcel_weight_kg" type="number" min="0" max="50" step="0.1" value="2.0" required>
-            </label>
-          </div>
-          <label class="switch">
-            <input type="checkbox" name="raining">
-            <span class="slider"></span>
-            <span>Raining</span>
-          </label>
-          <div class="hour-presets">
-            <span class="muted">Quick hours:</span>
-            <button type="button" data-hour="08:30">08:30 rush</button>
-            <button type="button" data-hour="13:00">13:00 quiet</button>
-            <button type="button" data-hour="18:00">18:00 rush</button>
-            <button type="button" data-hour="22:00">22:00 night</button>
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn primary" id="predict-btn">Score delivery</button>
-            <span class="muted" id="predict-utc"></span>
-          </div>
-          <p class="error" id="predict-error" hidden></p>
-        </form>
+      <div class="pagebar-right">
+        <span class="chip" id="chip-version">model —</span>
+        <span class="chip" id="chip-auc">AUC —</span>
+      </div>
+    </header>
 
-        <div class="card result-card" id="result-card">
-          <h2>Risk</h2>
-          <div class="result-empty" id="result-empty">
-            <div class="gauge-placeholder"></div>
-            <p>Score a delivery to see its late-risk probability, band, and the exact features the model used.</p>
+    <main class="main">
+
+      <!-- ============================================================ PREDICT -->
+      <section class="view" id="view-predict">
+        <div class="hero">
+          <div class="hero-text">
+            <h2>Score a delivery before it leaves the depot</h2>
+            <p>Send the raw request. The production model converts time to Karachi, looks up the driver's history strictly before pickup, builds six features and returns a calibrated risk. Nothing is computed outside the model.</p>
           </div>
-          <div class="result" id="result" hidden>
-            <div class="gauge-wrap">
-              <canvas id="gauge" width="260" height="150"></canvas>
-              <div class="gauge-label">
-                <div class="gauge-value" id="gauge-value">—</div>
-                <div class="gauge-band" id="gauge-band">—</div>
+          <div class="hero-stats">
+            <div class="hstat"><span class="hlabel">Production</span><span class="hvalue" id="strip-version">—</span></div>
+            <div class="hstat"><span class="hlabel">Test AUC</span><span class="hvalue" id="strip-auc">—</span></div>
+            <div class="hstat"><span class="hlabel">Live AUC</span><span class="hvalue" id="strip-live">—</span></div>
+            <div class="hstat"><span class="hlabel">Served</span><span class="hvalue" id="strip-count">—</span></div>
+          </div>
+        </div>
+
+        <div class="grid-predict">
+          <form class="card" id="predict-form" novalidate>
+            <div class="card-head">
+              <h2><i class="ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h13v10H3zM16 10h4l2 3v4h-6z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></i>Delivery</h2>
+              <span class="muted small">Karachi local time</span>
+            </div>
+            <div class="field-grid">
+              <label>Driver ID
+                <input name="driver_id" value="D001" pattern="^D\d+$" required>
+                <small>Try an unknown driver like D99999</small>
+              </label>
+              <label>Delivery ID <span class="muted">(optional)</span>
+                <input name="delivery_id" placeholder="P00042">
+              </label>
+              <label>Pickup date
+                <input name="date" type="date" required>
+              </label>
+              <label>Pickup time
+                <input name="time" type="time" required>
+              </label>
+              <label>Distance (km)
+                <input name="distance_km" type="number" min="0.1" max="100" step="0.1" value="6.2" required>
+              </label>
+              <label>Parcel weight (kg)
+                <input name="parcel_weight_kg" type="number" min="0" max="50" step="0.1" value="2.0" required>
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="switch">
+                <input type="checkbox" name="raining">
+                <span class="slider"></span>
+                <span>Raining at pickup</span>
+              </label>
+              <div class="hour-presets">
+                <button type="button" class="rush" data-hour="08:30">08:30 rush</button>
+                <button type="button" data-hour="13:00">13:00 quiet</button>
+                <button type="button" class="rush" data-hour="18:00">18:00 rush</button>
+                <button type="button" data-hour="22:00">22:00 night</button>
               </div>
             </div>
-            <p class="result-note" id="result-note"></p>
-            <h3>Features the model saw</h3>
-            <table class="table compact" id="feature-table"></table>
-            <p class="muted small" id="result-meta"></p>
+            <div class="form-actions">
+              <button type="submit" class="btn primary lg" id="predict-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                Score delivery
+              </button>
+              <span class="muted small mono" id="predict-utc"></span>
+            </div>
+            <p class="error" id="predict-error" hidden></p>
+          </form>
+
+          <div class="card result-card" id="result-card">
+            <div class="card-head"><h2><i class="ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg></i>Risk</h2></div>
+            <div class="result-empty" id="result-empty">
+              <svg viewBox="0 0 120 70" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round">
+                <path d="M10 65 A50 50 0 0 1 110 65" stroke-opacity=".18"/>
+                <path d="M10 65 A50 50 0 0 1 40 20" stroke="var(--low)"/>
+                <path d="M44 17 A50 50 0 0 1 76 17" stroke="var(--medium)"/>
+                <path d="M80 20 A50 50 0 0 1 110 65" stroke="var(--high)"/>
+              </svg>
+              <p>Score a delivery to see its probability of being late, the risk band, and the exact features the model used.</p>
+            </div>
+            <div class="result" id="result" hidden>
+              <div class="gauge-wrap">
+                <canvas id="gauge" width="300" height="170"></canvas>
+                <div class="gauge-label">
+                  <div class="gauge-value" id="gauge-value">—</div>
+                  <div class="gauge-band" id="gauge-band">—</div>
+                </div>
+              </div>
+              <p class="result-note" id="result-note"></p>
+              <div class="feature-head"><span>Features the model saw</span></div>
+              <table class="table compact" id="feature-table"></table>
+              <p class="muted small mono" id="result-meta"></p>
+
+              <div class="notify" id="notify">
+                <div class="feature-head"><span>Notify the customer</span><em class="pill neutral" id="notify-mode" hidden>dry run</em></div>
+                <div class="notify-row">
+                  <input type="email" id="notify-email" placeholder="customer@example.com" autocomplete="email">
+                  <button type="button" class="btn" id="notify-preview-btn">Preview</button>
+                  <button type="button" class="btn primary" id="notify-send-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></svg>
+                    Send email
+                  </button>
+                </div>
+                <div class="notify-preview" id="notify-preview" hidden>
+                  <div class="np-head">
+                    <div class="np-subject" id="np-subject"></div>
+                    <div class="seg" role="tablist">
+                      <button type="button" class="active" data-np="text" role="tab">Edit text</button>
+                      <button type="button" data-np="html" role="tab">Email preview</button>
+                    </div>
+                  </div>
+                  <textarea id="np-body" rows="7" spellcheck="false"></textarea>
+                  <iframe id="np-frame" title="Email preview" sandbox="" hidden></iframe>
+                  <p class="muted small">Template chosen by risk band. Edit the text; the email preview updates to match.</p>
+                </div>
+                <p class="notify-status" id="notify-status" hidden></p>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="card">
-        <h2>Recent predictions</h2>
-        <table class="table" id="recent-table">
-          <thead><tr><th>Time</th><th>Delivery</th><th>Driver</th><th>p(late)</th><th>Band</th><th>Model</th></tr></thead>
-          <tbody><tr><td colspan="6" class="muted">No predictions yet</td></tr></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ======================================================== PERFORMANCE -->
-    <section class="view" id="view-performance" hidden>
-      <div class="view-head">
-        <h1>Model performance</h1>
-        <p>The honest offline score, the live score, and the story of how the first model went wrong.</p>
-      </div>
-      <div class="kpis" id="perf-kpis">
-        <div class="kpi"><span class="kpi-label">Production version</span><span class="kpi-value" id="kpi-version">—</span></div>
-        <div class="kpi"><span class="kpi-label">Honest test AUC</span><span class="kpi-value" id="kpi-auc">—</span><span class="kpi-sub" id="kpi-auc-sub"></span></div>
-        <div class="kpi"><span class="kpi-label">Baseline AUC</span><span class="kpi-value" id="kpi-baseline">—</span><span class="kpi-sub">logistic regression</span></div>
-        <div class="kpi"><span class="kpi-label">Tested on</span><span class="kpi-value small" id="kpi-test-range">—</span><span class="kpi-sub" id="kpi-train-range"></span></div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h2>Before and after</h2>
-          <span class="muted">each bug switched on or off, scored on the real first live week</span>
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="ico ico-grey"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></i>Recent predictions</h2>
+            <span class="muted small">from the prediction store</span>
+          </div>
+          <div class="table-wrap">
+            <table class="table" id="recent-table">
+              <thead><tr><th>Time</th><th>Delivery</th><th>Driver</th><th>p(late)</th><th>Band</th><th>Model</th></tr></thead>
+              <tbody><tr><td colspan="6" class="muted">No predictions yet</td></tr></tbody>
+            </table>
+          </div>
         </div>
+      </section>
+
+      <!-- ======================================================== PERFORMANCE -->
+      <section class="view" id="view-performance" hidden>
+        <div class="kpis" id="perf-kpis">
+          <div class="kpi"><span class="kpi-label">Production version</span><span class="kpi-value" id="kpi-version">—</span><span class="kpi-sub">serving now</span></div>
+          <div class="kpi accent"><span class="kpi-label">Honest test AUC</span><span class="kpi-value" id="kpi-auc">—</span><span class="kpi-sub" id="kpi-auc-sub"></span></div>
+          <div class="kpi"><span class="kpi-label">Baseline AUC</span><span class="kpi-value" id="kpi-baseline">—</span><span class="kpi-sub">logistic regression</span></div>
+          <div class="kpi"><span class="kpi-label">Tested on</span><span class="kpi-value small" id="kpi-test-range">—</span><span class="kpi-sub" id="kpi-train-range"></span></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3v18h18"/><path d="M8 17V9M13 17V5M18 17v-6"/></svg></i>Before and after</h2>
+            <span class="muted small">each bug switched on or off, scored on the real first live week</span>
+          </div>
+          <div class="grid-2">
+            <div><canvas id="diag-chart" height="280"></canvas></div>
+            <div class="table-wrap">
+              <table class="table" id="diag-table">
+                <thead><tr><th>Variant</th><th>Offline</th><th>Live</th><th>Gap</th><th>Late in "low"</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="card plot-card"><h3>ROC curve · test, October</h3><img id="plot-roc" alt="ROC curve"></div>
+          <div class="card plot-card"><h3>Calibration · test, October</h3><img id="plot-cal" alt="Calibration curve"></div>
+          <div class="card plot-card"><h3>Permutation importance</h3><img id="plot-imp" alt="Feature importance"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2><i class="ico ico-grey"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5M5 3h9l5 5v13H5z"/><path d="M9 13h6M9 17h6"/></svg></i>Provenance of the production model</h2></div>
+          <dl class="dl" id="provenance"></dl>
+        </div>
+      </section>
+
+      <!-- ========================================================= MONITORING -->
+      <section class="view" id="view-monitoring" hidden>
+        <div class="banner" id="mon-banner"><span class="pill">—</span><span id="mon-banner-text">Loading report…</span></div>
+
+        <div class="kpis">
+          <div class="kpi"><span class="kpi-label">Predictions logged</span><span class="kpi-value" id="kpi-preds">—</span></div>
+          <div class="kpi"><span class="kpi-label">Outcomes recorded</span><span class="kpi-value" id="kpi-outcomes">—</span></div>
+          <div class="kpi accent"><span class="kpi-label">Live AUC</span><span class="kpi-value" id="kpi-live-auc">—</span><span class="kpi-sub" id="kpi-live-sub"></span></div>
+          <div class="kpi"><span class="kpi-label">Mean p(late)</span><span class="kpi-value" id="kpi-mean-p">—</span><span class="kpi-sub" id="kpi-mean-p-sub"></span></div>
+        </div>
+
         <div class="grid-2">
-          <div>
-            <canvas id="diag-chart" height="260"></canvas>
+          <div class="card">
+            <div class="card-head"><h2><i class="ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></i>Feature drift (PSI)</h2><span class="muted small">live vs reference window</span></div>
+            <canvas id="drift-chart" height="240"></canvas>
+            <div class="legend"><span><i class="sw stable"></i>stable &lt; 0.10</span><span><i class="sw drifting"></i>drifting</span><span><i class="sw drifted"></i>drifted ≥ 0.25</span></div>
           </div>
-          <table class="table" id="diag-table">
-            <thead><tr><th>Variant</th><th>Offline</th><th>Live</th><th>Gap</th><th>Late in "low"</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="grid-3">
-        <div class="card plot-card"><h3>ROC curve (test, October)</h3><img id="plot-roc" alt="ROC curve"></div>
-        <div class="card plot-card"><h3>Calibration (test, October)</h3><img id="plot-cal" alt="Calibration curve"></div>
-        <div class="card plot-card"><h3>Permutation importance</h3><img id="plot-imp" alt="Feature importance"></div>
-      </div>
-
-      <div class="card">
-        <h2>Provenance of the production model</h2>
-        <dl class="dl" id="provenance"></dl>
-      </div>
-    </section>
-
-    <!-- ========================================================= MONITORING -->
-    <section class="view" id="view-monitoring" hidden>
-      <div class="view-head">
-        <h1>Monitoring</h1>
-        <p>Feature drift, prediction drift, live accuracy and alerts. The hour check alone catches the original timezone bug.</p>
-      </div>
-      <div class="banner" id="mon-banner"><span class="pill">—</span><span id="mon-banner-text">Loading report…</span></div>
-
-      <div class="kpis">
-        <div class="kpi"><span class="kpi-label">Predictions logged</span><span class="kpi-value" id="kpi-preds">—</span></div>
-        <div class="kpi"><span class="kpi-label">Outcomes recorded</span><span class="kpi-value" id="kpi-outcomes">—</span></div>
-        <div class="kpi"><span class="kpi-label">Live AUC</span><span class="kpi-value" id="kpi-live-auc">—</span><span class="kpi-sub" id="kpi-live-sub"></span></div>
-        <div class="kpi"><span class="kpi-label">Mean p(late)</span><span class="kpi-value" id="kpi-mean-p">—</span><span class="kpi-sub" id="kpi-mean-p-sub"></span></div>
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head"><h2>Feature drift (PSI)</h2><span class="muted">live vs reference window</span></div>
-          <canvas id="drift-chart" height="240"></canvas>
-          <div class="legend"><span><i class="sw stable"></i>stable &lt; 0.10</span><span><i class="sw drifting"></i>drifting</span><span><i class="sw drifted"></i>drifted ≥ 0.25</span></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>Late rate per risk band</h2><span class="muted">live deliveries with outcomes</span></div>
-          <canvas id="band-chart" height="240"></canvas>
-          <p class="muted small">Low-risk band should stay under 15%. The original model's was 18.5%.</p>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <h2>Prediction volume per day</h2>
-          <canvas id="volume-chart" height="200"></canvas>
-        </div>
-        <div class="card">
-          <h2>Alerts</h2>
-          <ul class="alerts" id="alerts"><li class="muted">None</li></ul>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Drift detail</h2>
-        <table class="table" id="drift-table">
-          <thead><tr><th>Feature</th><th>PSI</th><th>KS p-value</th><th>Reference mean</th><th>Live mean</th><th>Status</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ============================================================ HISTORY -->
-    <section class="view" id="view-history" hidden>
-      <div class="view-head">
-        <h1>Model history</h1>
-        <p>Every version ever trained: promoted or refused, and why. Nothing reaches production without beating what's already there.</p>
-      </div>
-      <div class="card">
-        <div class="card-head">
-          <h2>Registry</h2>
-          <div class="row-actions">
-            <button class="btn" id="reload-btn">Reload production model</button>
-            <button class="btn danger" id="rollback-btn" disabled>Roll back to previous</button>
+          <div class="card">
+            <div class="card-head"><h2><i class="ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h16M6 16V9M12 16V4M18 16v-5"/></svg></i>Late rate per risk band</h2><span class="muted small">live deliveries with outcomes</span></div>
+            <canvas id="band-chart" height="240"></canvas>
+            <p class="muted small">Low-risk band should stay under 15%. The original model's was 18.5%.</p>
           </div>
         </div>
-        <p class="muted small" id="history-note"></p>
-        <div class="timeline" id="timeline"></div>
-      </div>
-      <div class="card">
-        <h2>How the gate decides</h2>
-        <ol class="steps">
-          <li><b>Same exam paper.</b> The candidate, the current production model and a logistic baseline are all scored on the same October deliveries, sent exactly as the dispatch app sends them.</li>
-          <li><b>Beat the baseline.</b> A fancy model that loses to logistic regression is not worth deploying.</li>
-          <li><b>Beat production by ≥ 0.005 AUC</b> with calibration (Brier) not worse. Ties and noise do not redeploy.</li>
-          <li><b>Every decision is logged</b> as tags on the run and the version. The displaced model keeps the <code>previous</code> alias for one-command rollback.</li>
-        </ol>
-      </div>
-    </section>
 
-  </main>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h2><i class="ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></i>Prediction volume per day</h2></div>
+            <canvas id="volume-chart" height="200"></canvas>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2><i class="ico ico-red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 10v5M12 18h.01"/></svg></i>Alerts</h2></div>
+            <ul class="alerts" id="alerts"><li class="muted">None</li></ul>
+          </div>
+        </div>
 
-  <footer class="footer">
-    <span>ShipSafe · <span id="footer-api">API</span></span>
-    <span><a href="/docs" target="_blank" rel="noopener">Swagger</a> · <a href="http://localhost:5000" target="_blank" rel="noopener">MLflow</a> · <a href="http://localhost:4200" target="_blank" rel="noopener">Prefect</a></span>
-  </footer>
+        <div class="card">
+          <div class="card-head"><h2><i class="ico ico-grey"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></i>Drift detail</h2></div>
+          <div class="table-wrap">
+            <table class="table" id="drift-table">
+              <thead><tr><th>Feature</th><th>PSI</th><th>KS p-value</th><th>Reference mean</th><th>Live mean</th><th>Status</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
 
-  <div class="toast" id="toast" hidden></div>
+      <!-- ============================================================ HISTORY -->
+      <section class="view" id="view-history" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></i>Versions</h2>
+            <div class="row-actions">
+              <button class="btn" id="reload-btn">Reload production model</button>
+              <button class="btn danger" id="rollback-btn" disabled>Roll back to previous</button>
+            </div>
+          </div>
+          <p class="muted small" id="history-note"></p>
+          <div class="timeline" id="timeline"></div>
+        </div>
+        <div class="card gate-card">
+          <div class="card-head"><h2><i class="ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg></i>How the gate decides</h2></div>
+          <ol class="steps">
+            <li><b>Same exam paper.</b> The candidate, the current production model and a logistic baseline are all scored on the same October deliveries, sent exactly as the dispatch app sends them.</li>
+            <li><b>Beat the baseline.</b> A fancy model that loses to logistic regression is not worth deploying.</li>
+            <li><b>Beat production by ≥ 0.005 AUC</b> with calibration (Brier) not worse. Ties and noise do not redeploy.</li>
+            <li><b>Every decision is logged</b> as tags on the run and the version. The displaced model keeps the <code>previous</code> alias for one-command rollback.</li>
+          </ol>
+        </div>
+      </section>
 
-  <script src="../js/api.js"></script>
-  <script src="../js/charts.js"></script>
-  <script src="../js/app.js"></script>
+    </main>
+    <footer class="footer"><span>ShipSafe · <span id="footer-api">API</span></span><span>Built for honest ML in production</span></footer>
+  </div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="../js/api.js?v=7"></script>
+<script src="../js/charts.js?v=7"></script>
+<script src="../js/app.js?v=7"></script>
 </body>
 </html>

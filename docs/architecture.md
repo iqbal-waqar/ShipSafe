@@ -20,7 +20,7 @@ prediction so the monitor can measure live accuracy and feed drift back into ret
                └───────────┘  └──────────┘  └──────────┘  └──────────────┘
  SERVING LOOP
  ┌────────────────────────────────────────────────────────────────────────┐
- │ Streamlit: Predict · Model performance · Monitoring · Model history    │
+ │ Web UI (HTML/CSS/JS, served by the API): Predict · Performance · Monitoring · History │
  └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -41,7 +41,7 @@ prediction so the monitor can measure live accuracy and feed drift back into ret
 | API | `api/main.py` | `uvicorn`, Docker service `api` |
 | Monitoring | `src/shipsafe/monitor.py` | `make monitor`, Prefect task; HTML + JSON reports |
 | Orchestration | `pipelines/training_flow.py` | Prefect flow, weekly cron, works without Prefect too |
-| Dashboard | `dashboard/app.py` | Streamlit, Docker service `dashboard` |
+| Web UI | `frontend/` | plain HTML/CSS/JS served by the API at `/` |
 | CI/CD | `.github/workflows/ci.yml` | lint, tests with coverage, end-to-end train, Docker build, GHCR push on main |
 
 ## Why the model carries its own feature code

@@ -25,6 +25,10 @@ os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 os.environ.setdefault("SHIPSAFE_PREDICTION_STORE", str(_TMP / "predictions.db"))
 os.environ.setdefault("SHIPSAFE_REPORTS_DIR", str(_TMP / "reports"))
 os.environ.setdefault("MLFLOW_ARTIFACT_ROOT", (_TMP / "mlruns").as_uri())
+# Tests never send real email: blank SMTP vars so a developer's .env cannot leak in
+# (load_dotenv uses override=False, so these empty values win).
+os.environ["SMTP_USER"] = ""
+os.environ["SMTP_PASSWORD"] = ""
 
 from shipsafe.config import settings  # noqa: E402
 from shipsafe.features import DriverHistory  # noqa: E402

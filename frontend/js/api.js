@@ -53,6 +53,8 @@ const API = (() => {
     diagnosis: () => request("/diagnosis"),
     reload: () => request("/reload", { method: "POST" }),
     rollback: (reason) => request("/rollback", { method: "POST", body: { reason, actor: "frontend" } }),
+    notifyPreview: (requestId) => request(`/notify/preview/${requestId}`),
+    notify: (payload) => request("/notify", { method: "POST", body: payload }),
     plot: (name) => `${base}/plots/${name}`,
   };
 })();

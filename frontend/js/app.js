@@ -44,11 +44,41 @@
     const v = location.hash.replace("#", "");
     return VIEWS.includes(v) ? v : "predict";
   }
+  const PAGES = {
+    predict: ["Live service", "Predict a delivery"],
+    performance: ["Evaluation", "Model performance"],
+    monitoring: ["Operations", "Monitoring"],
+    history: ["Registry", "Model history"],
+  };
   function showView(v) {
     VIEWS.forEach((name) => { $(`#view-${name}`).hidden = name !== v; });
     $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
+    $("#page-eyebrow").textContent = PAGES[v][0];
+    $("#page-title").textContent = PAGES[v][1];
+    closeSidebar();
+    window.scrollTo({ top: 0 });
     load(v);
   }
+
+  // ------------------------------------------------------------------ sidebar (mobile)
+  const sidebar = $("#sidebar"), scrim = $("#scrim"), shell = $(".shell");
+  function closeSidebar() { sidebar.classList.remove("open"); scrim.classList.remove("open"); }
+  $("#menu-btn").addEventListener("click", () => { sidebar.classList.toggle("open"); scrim.classList.toggle("open"); });
+  scrim.addEventListener("click", closeSidebar);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSidebar(); });
+
+  // desktop collapse to an icon rail, remembered per browser
+  const sidebarParam = new URLSearchParams(location.search).get("sidebar");
+  try {
+    if (sidebarParam) localStorage.setItem("shipsafe_sidebar", sidebarParam);
+    if (localStorage.getItem("shipsafe_sidebar") === "collapsed") shell.classList.add("collapsed");
+  } catch (_) { if (sidebarParam === "collapsed") shell.classList.add("collapsed"); }
+  $("#collapse-btn").addEventListener("click", () => {
+    const collapsed = shell.classList.toggle("collapsed");
+    $("#collapse-btn").title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    try { localStorage.setItem("shipsafe_sidebar", collapsed ? "collapsed" : "open"); } catch (_) { /* ignore */ }
+    setTimeout(() => render(currentView()), 300); // charts re-measure after the width change
+  });
   window.addEventListener("hashchange", () => showView(currentView()));
   window.addEventListener("resize", debounce(() => render(currentView()), 150));
 
@@ -60,19 +90,30 @@
     try {
       const h = await API.health();
       el.className = "status ok";
-      $(".status-text", el).textContent = `API up · model v${h.model_version}`;
+      $(".status-text", el).textContent = "API online";
+      $("#sidebar-model").textContent = `production · v${h.model_version}`;
+      $("#chip-version").textContent = `model v${h.model_version}`;
     } catch (e) {
       el.className = "status down";
-      $(".status-text", el).textContent = e.status === 503 ? "API up · no model loaded" : "API unreachable";
+      $(".status-text", el).textContent = e.status === 503 ? "API up · no model" : "API unreachable";
+      $("#sidebar-model").textContent = API.base;
     }
     $("#footer-api").textContent = API.base;
+    if (!state.info) {
+      state.info = await API.modelInfo().catch(() => null);
+      if (state.info) $("#chip-auc").textContent = `test AUC ${fmt.num(state.info.test_auc)}`;
+    }
   }
 
   // ------------------------------------------------------------------ loaders
   async function load(view) {
     try {
       if (view === "predict") {
-        state.summary = await API.summary().catch(() => null);
+        [state.summary, state.info] = await Promise.all([
+          API.summary().catch(() => null),
+          state.info || API.modelInfo().catch(() => null),
+        ]);
+        if (!state.monitoring) state.monitoring = await API.monitoring().catch(() => null);
       } else if (view === "performance") {
         [state.info, state.diagnosis] = await Promise.all([API.modelInfo(), API.diagnosis().catch(() => [])]);
       } else if (view === "monitoring") {
@@ -86,8 +127,19 @@
     render(view);
   }
 
+  function renderStrip() {
+    const info = state.info, sum = state.summary, lp = state.monitoring?.live_performance;
+    if (info) {
+      $("#strip-version").textContent = `v${info.version}`;
+      $("#strip-auc").innerHTML = `${fmt.num(info.test_auc)}<span class="sub">baseline ${fmt.num(info.baseline_test_auc)}</span>`;
+    }
+    if (lp) $("#strip-live").innerHTML = `${fmt.num(lp.auc)}<span class="sub">${lp.rows} with outcomes</span>`;
+    else if (sum?.live) $("#strip-live").innerHTML = `${fmt.num(sum.live.auc)}<span class="sub">${sum.live.rows} with outcomes</span>`;
+    if (sum) $("#strip-count").innerHTML = `${sum.total ?? 0}<span class="sub">${sum.mean_latency_ms != null ? sum.mean_latency_ms.toFixed(1) + " ms avg" : ""}</span>`;
+  }
+
   function render(view) {
-    if (view === "predict") renderRecent();
+    if (view === "predict") { renderStrip(); renderRecent(); }
     if (view === "performance") renderPerformance();
     if (view === "monitoring") renderMonitoring();
     if (view === "history") renderHistory();
@@ -144,7 +196,62 @@
     }
   });
 
+  // ------------------------------------------------------------------ notify customer
+  let previewLoaded = false;
+  async function loadPreview() {
+    if (!state.last) return null;
+    const p = await API.notifyPreview(state.last.request_id);
+    $("#np-subject").textContent = p.subject;
+    $("#np-body").value = p.body;
+    $("#notify-preview").hidden = false;
+    $("#notify-mode").hidden = !p.dry_run;
+    previewLoaded = true;
+    return p;
+  }
+  function notifyStatus(kind, text) {
+    const el = $("#notify-status");
+    el.className = `notify-status ${kind}`;
+    el.textContent = text;
+    el.hidden = false;
+  }
+  $("#notify-preview-btn").addEventListener("click", async () => {
+    try { await loadPreview(); } catch (e) { notifyStatus("failed", e.message); }
+  });
+  // text / html preview tabs; the html frame is re-rendered from the edited text
+  function refreshHtmlPreview() {
+    if (!state.last) return;
+    const url = `${API.base}/notify/preview/${state.last.request_id}/html?body=${encodeURIComponent($("#np-body").value)}`;
+    $("#np-frame").src = url;
+  }
+  $$(".seg button").forEach((b) => b.addEventListener("click", () => {
+    $$(".seg button").forEach((x) => x.classList.toggle("active", x === b));
+    const showHtml = b.dataset.np === "html";
+    $("#np-body").hidden = showHtml;
+    $("#np-frame").hidden = !showHtml;
+    if (showHtml) refreshHtmlPreview();
+  }));
+  $("#np-body").addEventListener("input", debounce(() => { if (!$("#np-frame").hidden) refreshHtmlPreview(); }, 400));
+  $("#notify-send-btn").addEventListener("click", async () => {
+    const email = $("#notify-email");
+    if (!email.value || !email.checkValidity()) { email.focus(); notifyStatus("failed", "Enter a valid customer email address."); return; }
+    const btn = $("#notify-send-btn");
+    btn.disabled = true;
+    try {
+      if (!previewLoaded) await loadPreview();
+      const r = await API.notify({ request_id: state.last.request_id, to_email: email.value, message: $("#np-body").value });
+      const msg = { sent: `Email sent to ${email.value} (${r.risk_band} template).`,
+                    dry_run: `Dry run: email rendered for ${email.value} but SMTP is not configured. Fill SMTP_USER and SMTP_PASSWORD in .env to send for real.` }[r.status] || r.detail;
+      notifyStatus(r.status, msg);
+      state.summary = await API.summary().catch(() => state.summary);
+    } catch (e) {
+      notifyStatus("failed", e.message);
+    } finally { btn.disabled = false; }
+  });
+
   function showResult(res, payload) {
+    previewLoaded = false;
+    $("#notify-preview").hidden = true;
+    $("#notify-status").hidden = true;
     $("#result-empty").hidden = true;
     const box = $("#result");
     box.hidden = false;
@@ -266,6 +373,9 @@
           { yFormat: (v) => fmt.pct(v, 0), max: 0.6, height: 240 });
       }
       const alerts = rep.alerts || [];
+      const badge = $("#nav-alert-badge");
+      badge.hidden = !alerts.length;
+      badge.textContent = alerts.length;
       $("#alerts").innerHTML = alerts.length
         ? alerts.map((a) => `<li class="${esc(a.severity)}"><span class="pill ${esc(a.severity)}">${esc(a.severity)}</span><span><b>${esc(a.signal)}</b>: ${esc(a.message)}</span></li>`).join("")
         : `<li class="muted">No alerts. All signals within thresholds.</li>`;

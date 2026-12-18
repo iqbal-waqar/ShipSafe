@@ -55,7 +55,7 @@ live week.
 
 | Problem | Fix | Where |
 |---|---|---|
-| Two feature implementations | One `build_features()` used by training, the gate, the API and the dashboard. The model ships its own feature code (MLflow pyfunc). | `src/shipsafe/features.py`, `model.py` |
+| Two feature implementations | One `build_features()` used by training, the gate, the API and the web UI. The model ships its own feature code (MLflow pyfunc). | `src/shipsafe/features.py`, `model.py` |
 | Own outcome in own feature | Driver rate uses only deliveries **strictly before** pickup (`merge_asof`, `allow_exact_matches=False`), smoothed toward the global rate with k = 5. | `features.py::DriverHistory.prior_counts` |
 | UTC vs local | Every timestamp is converted to `Asia/Karachi` before taking the hour, from either column. | `features.py::to_local_pickup` |
 | Unknown driver = 0.0 | No history → global late rate. | `features.py::smoothed_rate` |

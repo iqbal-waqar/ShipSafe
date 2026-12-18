@@ -21,7 +21,6 @@ COPY api ./api
 COPY config ./config
 COPY scripts ./scripts
 COPY pipelines ./pipelines
-COPY dashboard ./dashboard
 COPY frontend ./frontend
 COPY docs/diagnosis_numbers.md ./docs/diagnosis_numbers.md
 COPY data ./data

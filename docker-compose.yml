@@ -1,8 +1,7 @@
 # One command starts everything:  docker compose up --build
 #
 #   mlflow     localhost:5000   tracking server + model registry
-#   api        localhost:8000   FastAPI prediction service (/docs for Swagger)
-#   dashboard  localhost:8501   Streamlit UI
+#   api        localhost:8000   FastAPI prediction service + web UI (/docs for Swagger)
 #   prefect    localhost:4200   pipeline scheduler UI (profile: orchestration)
 #
 # The first `api` start trains a model if the registry is empty (see command).
@@ -51,18 +50,6 @@ services:
       trainer: { condition: service_completed_successfully }
     ports: ["8000:8000"]
     volumes: ["shipsafe-state:/app/state", "shipsafe-reports:/app/reports"]
-    restart: unless-stopped
-
-  dashboard:
-    build: .
-    environment:
-      <<: *common-env
-      MLFLOW_UI_URL: http://localhost:5000
-    depends_on:
-      api: { condition: service_healthy }
-    ports: ["8501:8501"]
-    volumes: ["shipsafe-state:/app/state", "shipsafe-reports:/app/reports"]
-    command: streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
     restart: unless-stopped
 
   prefect:

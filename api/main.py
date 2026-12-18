@@ -24,11 +24,11 @@ import mlflow.pyfunc
 import pandas as pd
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from shipsafe import __version__
+from shipsafe import __version__, notify
 from shipsafe.config import PROJECT_ROOT, settings
 from shipsafe.evaluate import risk_band
 from shipsafe.features import RAW_REQUEST_COLUMNS
@@ -42,6 +42,14 @@ from shipsafe.tracking import (
 )
 
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
+
+# Load .env (SMTP credentials, API key) if present; real environment variables win.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+except ImportError:  # pragma: no cover
+    pass
 
 log = logging.getLogger("shipsafe.api")
 logging.basicConfig(
@@ -405,6 +413,99 @@ def plot(name: Literal["roc_curve", "calibration_curve", "feature_importance"]):
         run_id=mv.run_id, artifact_path=f"evaluation/{name}.png"
     )
     return FileResponse(local, media_type="image/png")
+
+
+# ------------------------------------------------------------------------------ notifications
+class NotifyRequest(BaseModel):
+    request_id: str = Field(..., description="request_id returned by /predict")
+    to_email: EmailStr
+    message: str | None = Field(None, max_length=4000, description="override the template body")
+
+
+class NotifyPreview(BaseModel):
+    to_email: EmailStr | None = None
+    subject: str
+    body: str
+    html: str
+    risk_band: str
+    dry_run: bool
+
+
+def _notification_context(pred: dict) -> tuple[str, str, dict]:
+    features = json.loads(pred.get("features") or "{}")
+    local = pd.Timestamp(pred["pickup_time_utc"]).tz_convert(settings.timezone)
+    ctx = {
+        "delivery_id": pred.get("delivery_id") or pred["request_id"][:8].upper(),
+        "pickup_local": local.strftime("%d %b %Y, %H:%M"),
+        "distance_km": pred["distance_km"],
+        "p_late": f"{pred['p_late']:.0%}",
+        "reasons": notify.reasons_for(features, pred["raining"]),
+    }
+    subject, body = notify.render(pred["risk_band"], ctx)
+    return subject, body, ctx
+
+
+@app.get("/notify/preview/{request_id}", response_model=NotifyPreview)
+def notify_preview(request_id: str):
+    """The email that /notify would send for this prediction, for the operator to review."""
+    pred = store.prediction(request_id) if store else None
+    if pred is None:
+        raise HTTPException(404, "unknown request_id")
+    subject, body, ctx = _notification_context(pred)
+    return NotifyPreview(
+        subject=subject,
+        body=body,
+        html=notify.render_html(pred["risk_band"], ctx, body),
+        risk_band=pred["risk_band"],
+        dry_run=not notify.SmtpSettings.from_env().configured,
+    )
+
+
+@app.get("/notify/preview/{request_id}/html", include_in_schema=False)
+def notify_preview_html(request_id: str, body: str | None = None):
+    """The rendered HTML email, for an <iframe> preview in the web UI."""
+    pred = store.prediction(request_id) if store else None
+    if pred is None:
+        raise HTTPException(404, "unknown request_id")
+    _, default_body, ctx = _notification_context(pred)
+    return HTMLResponse(notify.render_html(pred["risk_band"], ctx, body or default_body))
+
+
+@app.post("/notify", dependencies=[Depends(require_api_key)])
+def notify_customer(req: NotifyRequest):
+    """Email the customer a message chosen by the prediction's risk band, and log it."""
+    pred = store.prediction(req.request_id) if store else None
+    if pred is None:
+        raise HTTPException(404, "unknown request_id")
+    subject, body, ctx = _notification_context(pred)
+    if req.message:
+        body = req.message
+    html_body = notify.render_html(pred["risk_band"], ctx, body)
+    result = notify.send_email(req.to_email, subject, body, html_body)
+    store.log_notification(
+        {
+            "request_id": req.request_id,
+            "delivery_id": pred.get("delivery_id"),
+            "to_email": req.to_email,
+            "risk_band": pred["risk_band"],
+            "p_late": pred["p_late"],
+            "subject": subject,
+            **result,
+        }
+    )
+    log.info(
+        json.dumps(
+            {"event": "notification", "to": req.to_email, "band": pred["risk_band"], **result}
+        )
+    )
+    if result["status"] == "failed":
+        raise HTTPException(502, result["detail"])
+    return {**result, "subject": subject, "risk_band": pred["risk_band"]}
+
+
+@app.get("/notifications")
+def notifications(limit: int = 50):
+    return _records(store.notifications(limit)) if store else []
 
 
 class RollbackRequest(BaseModel):

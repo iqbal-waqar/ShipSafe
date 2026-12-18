@@ -161,7 +161,7 @@ story += bullets(
         "9. Serving: MLflow pyfunc, FastAPI, Docker",
         "10. Monitoring, alerts and the outcomes loop",
         "11. Orchestration and automated retraining (Prefect)",
-        "12. Dashboard (Streamlit)",
+        "12. Web interface (HTML, CSS, JavaScript)",
         "13. Testing and CI/CD",
         "14. Model card",
         "15. Results and evaluation plots",
@@ -288,7 +288,7 @@ TRAINING LOOP
  Prefect       PSI, live      store +          pyfunc in         production /
  flow          AUC, alerts    outcomes         Docker            previous alias
 SERVING LOOP
- Streamlit dashboard: Predict | Model performance | Monitoring | Model history
+ Web UI (served by the API): Predict | Monitoring | Performance | Model history
 """),
     Spacer(1, 6),
     table(
@@ -337,8 +337,16 @@ SERVING LOOP
                 "Feature drift, prediction drift, live AUC, calibration, alerts, HTML report",
             ],
             ["Orchestration", "Prefect 3", "Weekly retrain flow, on-drift trigger, UI"],
-            ["Dashboard", "Streamlit + Plotly", "Demo UI with four pages and a rollback button"],
-            ["Containers", "Docker, Compose", "One command starts MLflow, API, dashboard, Prefect"],
+            [
+                "Web UI",
+                "HTML, CSS, JavaScript",
+                "Four-page dashboard served by the API: predict, performance, monitoring, model history, customer email",
+            ],
+            [
+                "Containers",
+                "Docker, Compose",
+                "One command starts MLflow, API with web UI, Prefect",
+            ],
             [
                 "CI/CD",
                 "GitHub Actions",
@@ -367,7 +375,7 @@ ShipSafe/
     evaluate.py      metrics, CI, plots        train.py     train, log, register, gate
     model.py         MLflow pyfunc wrapper
   api/main.py                    FastAPI service
-  dashboard/app.py               Streamlit UI
+  frontend/html css js           web UI served by the API at /
   pipelines/training_flow.py     Prefect flow
   scripts/  check_live.py  diagnose.py  replay_live.py  rollback.py
   tests/    test_features.py  test_split_and_validation.py
@@ -393,7 +401,7 @@ story += [
     P("One pipeline, three rules", H2),
     P(
         "<i>build_features()</i> in <i>src/shipsafe/features.py</i> is the only place a model input is "
-        "computed. Training, the promotion gate, the API and the dashboard all call it. It accepts "
+        "computed. Training, the promotion gate, the API and the web UI all call it. It accepts "
         "either a historical row (local pickup_time) or a raw dispatch request (pickup_time_utc)."
     ),
 ]
@@ -575,7 +583,7 @@ story += [
     Spacer(1, 6),
     P("Rollback", H2),
     P(
-        "<i>make rollback</i> (or the dashboard button) swaps the production and previous aliases, tags "
+        "<i>make rollback</i> (or the Model history page button) swaps the production and previous aliases, tags "
         "both versions with who, when and why, and asks the API to reload. The API picks up the new "
         "alias without a restart. A test exercises the full swap and the rollback."
     ),
@@ -634,7 +642,7 @@ story += bullets(
         "Optional X-API-Key header on the write endpoints, set with SHIPSAFE_API_KEY.",
         "Dockerfile: python:3.12-slim, pinned requirements, non-root user, HEALTHCHECK on /health.",
         "docker-compose.yml: mlflow (:5000), a one-shot trainer that bootstraps a model if the registry is empty, "
-        "api (:8000), dashboard (:8501); profile “orchestration” adds Prefect server (:4200) and the weekly scheduler.",
+        "api with web UI (:8000); profile “orchestration” adds Prefect server (:4200) and the weekly scheduler.",
     ]
 )
 story += [PageBreak()]
@@ -686,7 +694,7 @@ story += bullets(
         "The API logs every prediction with its delivery_id.",
         "When the delivery finishes, POST /outcome (or scripts/replay_live.py for a batch) records late.",
         "python -m shipsafe.monitor --from-store joins predictions with outcomes and computes live AUC "
-        "and calibration; alerts are written to the store and shown in the dashboard.",
+        "and calibration; alerts are written to the store and shown in the web UI.",
         "Each run writes reports/monitoring_latest.html and .json plus a timestamped copy.",
     ]
 )
@@ -724,7 +732,7 @@ story += bullets(
 
 # ------------------------------------------------------------------ 12 dashboard
 story += [
-    P("12. Dashboard (Streamlit)", H1),
+    P("12. Web interface (HTML, CSS, JavaScript)", H1),
     table(
         [
             ["Page", "Shows", "Built from"],
@@ -951,7 +959,7 @@ source .venv/bin/activate
 make train           # train, log to MLflow, register, run the gate
 make check-live      # offline vs live AUC for the production model
 make test            # 53 tests with coverage
-make serve           # FastAPI on :8000   (make dashboard -> :8501, make mlflow-ui -> :5000)
+make serve           # FastAPI on :8000   (web UI at /, make mlflow-ui -> :5000)
 make replay          # push the live week through the API and post outcomes
 make monitor-store   # drift + live AUC from the prediction store
 make train-worse     # a weak model; watch the gate refuse it
@@ -961,14 +969,14 @@ make pipeline        # the full Prefect flow once
     P("Containers", H2),
     code("""
 cp .env.example .env
-docker compose up --build                     # mlflow :5000, api :8000, dashboard :8501
+docker compose up --build                     # mlflow :5000, api + web UI :8000
 docker compose --profile orchestration up     # + Prefect server :4200 and weekly scheduler
 """),
     P("Demo script (about 5 minutes)", H2),
 ]
 story += bullets(
     [
-        "docker compose up --build, open the dashboard. Predict one delivery; show the band and the features the model saw.",
+        "docker compose up --build, open http://localhost:8000. Predict one delivery; show the band and the features the model saw.",
         "Performance page: before/after table, ROC and calibration, late rate per band.",
         "MLflow: the refused v1 and the promoted v2; date ranges and data hash as tags.",
         "make train-worse: the gate refuses it; Model history shows “refused” and the three reasons.",

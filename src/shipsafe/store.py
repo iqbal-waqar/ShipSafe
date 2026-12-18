@@ -48,6 +48,19 @@ CREATE TABLE IF NOT EXISTS alerts (
     message    TEXT NOT NULL,
     details    TEXT
 );
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    sent_at     TEXT NOT NULL,
+    request_id  TEXT,
+    delivery_id TEXT,
+    to_email    TEXT NOT NULL,
+    risk_band   TEXT NOT NULL,
+    p_late      REAL,
+    subject     TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    detail      TEXT
+);
 """
 
 
@@ -121,7 +134,40 @@ class PredictionStore:
                 ),
             )
 
+    def log_notification(self, row: dict) -> None:
+        with self._conn() as c:
+            c.execute(
+                """INSERT INTO notifications
+                   (sent_at, request_id, delivery_id, to_email, risk_band, p_late, subject, status,
+                    detail) VALUES (?,?,?,?,?,?,?,?,?)""",
+                (
+                    row.get("sent_at", datetime.now(UTC).isoformat()),
+                    row.get("request_id"),
+                    row.get("delivery_id"),
+                    row["to_email"],
+                    row["risk_band"],
+                    row.get("p_late"),
+                    row["subject"],
+                    row["status"],
+                    row.get("detail"),
+                ),
+            )
+
     # -- reads ----------------------------------------------------------------------------
+    def prediction(self, request_id: str) -> dict | None:
+        with self._conn() as c:
+            c.row_factory = sqlite3.Row
+            row = c.execute(
+                "SELECT * FROM predictions WHERE request_id = ?", (request_id,)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def notifications(self, limit: int = 50) -> pd.DataFrame:
+        with self._conn() as c:
+            return pd.read_sql(
+                "SELECT * FROM notifications ORDER BY sent_at DESC LIMIT ?", c, params=(limit,)
+            )
+
     def predictions(self, since: str | None = None) -> pd.DataFrame:
         q = "SELECT * FROM predictions"
         params: tuple = ()
@@ -150,5 +196,5 @@ class PredictionStore:
         with self._conn() as c:
             return {
                 t: c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-                for t in ("predictions", "outcomes", "alerts")
+                for t in ("predictions", "outcomes", "alerts", "notifications")
             }
