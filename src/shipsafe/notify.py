@@ -17,8 +17,6 @@ import smtplib
 from dataclasses import dataclass
 from email.message import EmailMessage
 
-from shipsafe.config import settings
-
 log = logging.getLogger("shipsafe.notify")
 
 BRAND = "ShipSafe Dispatch"
@@ -232,7 +230,3 @@ def send_email(
         }
     except Exception as exc:  # noqa: BLE001 - surface any transport error to the operator
         return {"status": "failed", "detail": f"{type(exc).__name__}: {exc}"}
-
-
-def risk_bands() -> dict[str, float]:
-    return settings.serving.risk_bands

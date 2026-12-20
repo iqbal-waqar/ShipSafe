@@ -30,6 +30,13 @@ os.environ.setdefault("MLFLOW_ARTIFACT_ROOT", (_TMP / "mlruns").as_uri())
 # (load_dotenv uses override=False, so these empty values win).
 os.environ["SMTP_USER"] = ""
 os.environ["SMTP_PASSWORD"] = ""
+# A known admin account for the API tests, independent of the developer's .env.
+TEST_ADMIN = {"username": "admin", "password": "pytest-admin-pw"}
+os.environ["ADMIN_USERNAME"] = TEST_ADMIN["username"]
+os.environ["ADMIN_PASSWORD"] = TEST_ADMIN["password"]
+os.environ["ADMIN_PASSWORD_HASH"] = ""
+os.environ["JWT_SECRET"] = "pytest-secret-not-for-production"
+os.environ["SHIPSAFE_API_KEY"] = ""
 
 from shipsafe.config import settings  # noqa: E402
 from shipsafe.features import DriverHistory  # noqa: E402
@@ -90,7 +97,20 @@ def trained(tmp_root):
 def api_client(trained):
     from fastapi.testclient import TestClient
 
-    from api.main import app
+    from backend.main import app
+
+    with TestClient(app) as client:
+        token = client.post("/auth/login", json=TEST_ADMIN).json()["access_token"]
+        client.headers["Authorization"] = f"Bearer {token}"
+        yield client
+
+
+@pytest.fixture(scope="session")
+def anon_client(trained):
+    """Same app, no credentials."""
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
 
     with TestClient(app) as client:
         yield client

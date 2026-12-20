@@ -1,4 +1,4 @@
-"""Prefect training flow: validate -> features/split/train -> evaluate -> gate -> monitor -> notify.
+"""Prefect training flow: validate -> add new results -> train -> gate -> monitor -> notify.
 
 Runs with or without Prefect installed (plain functions when it is not), so CI and the Makefile
 can call it anywhere.
@@ -21,13 +21,17 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from shipsafe.auth import service_headers  # noqa: E402
 from shipsafe.config import settings  # noqa: E402
 from shipsafe.monitor import run_monitoring  # noqa: E402
+from shipsafe.store import PredictionStore  # noqa: E402
+from shipsafe.tracking import production_version  # noqa: E402
 from shipsafe.train import TrainingResult, run_training  # noqa: E402
 from shipsafe.validation import validate_deliveries  # noqa: E402
 
 try:  # Prefect is optional
     from prefect import flow, get_run_logger, task
+    from prefect.schedules import Cron
 
     HAVE_PREFECT = True
 except ImportError:  # pragma: no cover
@@ -61,16 +65,27 @@ def validate_task(path: Path) -> int:
 
 @task(name="train-and-gate")
 def train_task(promote: bool) -> TrainingResult:
-    result = run_training(promote=promote, run_name="scheduled-retrain")
+    result = run_training(promote=promote, run_name="scheduled-retrain", new_data=True)
     _log(result.summary())
     return result
 
 
 @task(name="monitor")
-def monitor_task(version: str) -> dict:
-    report = run_monitoring(version=version, record_alerts=True)
+def monitor_task(trained_version: str) -> dict:
+    """Check the model that is live after the gate, not a candidate it refused, on the newest
+    predictions. Until the store has enough of them, check the first live week instead."""
+    version = None if production_version() else trained_version
+    stored = PredictionStore().counts()["predictions"]
+    from_store = stored >= settings.monitoring.min_store_rows
+    _log(f"monitoring {'the prediction store' if from_store else 'the first live week file'}")
+    report = run_monitoring(version=version, from_store=from_store, record_alerts=True)
     _log(report.summary())
     return report.to_dict()
+
+
+def reload_api(api: str) -> None:
+    """Tell the running API to serve the new model, signed in as the admin account."""
+    httpx.post(f"{api}/reload", headers=service_headers(), timeout=60).raise_for_status()
 
 
 @task(name="notify")
@@ -78,7 +93,8 @@ def notify_task(result: TrainingResult, monitoring: dict) -> None:
     decision = result.decision.reason if result.decision else "gate skipped"
     text = (
         f"ShipSafe retrain: version {result.version}, test AUC {result.metrics['auc']:.3f} "
-        f"(baseline {result.baseline_metrics['auc']:.3f}). {decision}. "
+        f"(baseline {result.baseline_metrics['auc']:.3f}), {result.new_rows} new deliveries. "
+        f"{decision}. "
         f"Monitoring: {monitoring['status']}."
     )
     _log(text)
@@ -90,13 +106,8 @@ def notify_task(result: TrainingResult, monitoring: dict) -> None:
             _log(f"slack notification failed: {exc}")
     api = os.environ.get("SHIPSAFE_API_URL")
     if api and result.decision and result.decision.promoted:
-        headers = (
-            {"X-API-Key": os.environ["SHIPSAFE_API_KEY"]}
-            if os.environ.get("SHIPSAFE_API_KEY")
-            else {}
-        )
         try:
-            httpx.post(f"{api}/reload", headers=headers, timeout=30)
+            reload_api(api)
             _log("API reloaded the new production model")
         except Exception as exc:  # noqa: BLE001
             _log(f"API reload failed: {exc}")
@@ -110,6 +121,7 @@ def training_flow(promote: bool = True) -> dict:
     notify_task(result, monitoring)
     return {
         "version": result.version,
+        "new_rows": result.new_rows,
         "test_auc": result.metrics["auc"],
         "promoted": bool(result.decision and result.decision.promoted),
         "monitoring_status": monitoring["status"],
@@ -130,8 +142,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("prefect is not installed: pip install 'shipsafe[orchestration]'")
         training_flow.serve(
             name="weekly-retrain",
-            cron="0 2 * * 1",
-            timezone="Asia/Karachi",
+            schedule=Cron("0 2 * * 1", timezone=settings.timezone),
             parameters={"promote": True},
         )
         return 0

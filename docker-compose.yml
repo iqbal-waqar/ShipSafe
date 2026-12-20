@@ -3,6 +3,10 @@
 #   mlflow     localhost:5000   tracking server + model registry
 #   api        localhost:8000   FastAPI prediction service + web UI (/docs for Swagger)
 #   prefect    localhost:4200   pipeline scheduler UI (profile: orchestration)
+#   caddy      ports 80, 443    HTTPS for SITE_DOMAIN (profile: https)
+#
+# Only caddy is reachable from other machines. Docker skips the host firewall, so every other
+# port is bound to 127.0.0.1.
 #
 # The first `api` start trains a model if the registry is empty (see command).
 
@@ -11,11 +15,26 @@ x-common-env: &common-env
   MLFLOW_DISABLE_AGENT_HINT: "1"
   SHIPSAFE_API_URL: http://api:8000
   SHIPSAFE_API_KEY: ${SHIPSAFE_API_KEY:-}
+  ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+  ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+  JWT_SECRET: ${JWT_SECRET:-}
+  JWT_TTL_HOURS: ${JWT_TTL_HOURS:-12}
   # Prediction store and MLflow metadata both live in PostgreSQL. To use a managed server
   # (Azure Database for PostgreSQL) instead of the local container, set these two URLs in .env.
   SHIPSAFE_DATABASE_URL: ${SHIPSAFE_DATABASE_URL:-postgresql+psycopg://shipsafe:${POSTGRES_PASSWORD:-shipsafe}@postgres:5432/shipsafe}
   SHIPSAFE_REPORTS_DIR: /app/reports
   SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+  SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  SHIPSAFE_SHOW_DOCS: ${SHIPSAFE_SHOW_DOCS:-}
+  MLFLOW_UI_URL: ${MLFLOW_UI_URL:-}
+  PREFECT_UI_URL: ${PREFECT_UI_URL:-}
+  # Only when model files live on Azure Blob Storage (see `make move-models`).
+  AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
 
 services:
   postgres:
@@ -28,7 +47,7 @@ services:
     volumes:
       - pg-data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U shipsafe -d shipsafe"]
       interval: 5s
@@ -40,29 +59,34 @@ services:
     image: ghcr.io/mlflow/mlflow:v3.18.0
     depends_on:
       postgres: { condition: service_healthy }
+    # Every line has the same indent so that ">" joins them into one; a deeper indent would keep
+    # the line break and cut the command in two.
     command: >
-      sh -c "pip install -q 'psycopg[binary]' &&
-             mlflow server --host 0.0.0.0 --port 5000
-             --backend-store-uri ${MLFLOW_BACKEND_URI:-postgresql+psycopg://shipsafe:${POSTGRES_PASSWORD:-shipsafe}@postgres:5432/mlflow}
-             --artifacts-destination /mlflow/artifacts --serve-artifacts"
-    ports: ["5000:5000"]
+      sh -c "pip install -q 'psycopg[binary]' azure-storage-blob &&
+      mlflow server --host 0.0.0.0 --port 5000
+      --allowed-hosts mlflow:5000,localhost:5000,127.0.0.1:5000
+      --backend-store-uri ${MLFLOW_BACKEND_URI:-postgresql+psycopg://shipsafe:${POSTGRES_PASSWORD:-shipsafe}@postgres:5432/mlflow}
+      --artifacts-destination /mlflow/artifacts --serve-artifacts"
+    ports: ["127.0.0.1:5000:5000"]
     volumes: ["mlflow-data:/mlflow"]
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:5000/health')\""]
       interval: 10s
       timeout: 5s
       retries: 12
+      start_period: 120s  # pip install on first start
+    restart: unless-stopped
 
   trainer:
     build: .
     environment: *common-env
     depends_on:
       mlflow: { condition: service_healthy }
-    volumes: ["shipsafe-state:/app/state", "shipsafe-reports:/app/reports"]
+    volumes: ["shipsafe-reports:/app/reports"]
     # Train only if there is no production model yet, then exit.
     command: >
       sh -c "python -c 'from shipsafe.tracking import setup_mlflow, production_version as p; setup_mlflow(); raise SystemExit(0 if p() else 1)'
-             || python -m shipsafe.train --run-name compose-bootstrap"
+      || python -m shipsafe.train --run-name compose-bootstrap"
     restart: "no"
 
   api:
@@ -71,16 +95,27 @@ services:
     depends_on:
       mlflow: { condition: service_healthy }
       trainer: { condition: service_completed_successfully }
-    ports: ["8000:8000"]
-    volumes: ["shipsafe-state:/app/state", "shipsafe-reports:/app/reports"]
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["shipsafe-reports:/app/reports"]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    command: caddy reverse-proxy --from ${SITE_DOMAIN:-localhost} --to api:8000
+    depends_on:
+      api: { condition: service_healthy }
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy-data:/data"]
     restart: unless-stopped
 
   prefect:
     image: prefecthq/prefect:3-latest
     profiles: ["orchestration"]
     command: prefect server start --host 0.0.0.0
-    ports: ["4200:4200"]
+    ports: ["127.0.0.1:4200:4200"]
     volumes: ["prefect-data:/root/.prefect"]
+    restart: unless-stopped
 
   scheduler:
     build: .
@@ -91,13 +126,13 @@ services:
     depends_on:
       prefect: { condition: service_started }
       api: { condition: service_healthy }
-    volumes: ["shipsafe-state:/app/state", "shipsafe-reports:/app/reports"]
+    volumes: ["shipsafe-reports:/app/reports"]
     command: python pipelines/training_flow.py --serve
     restart: unless-stopped
 
 volumes:
   pg-data:
   mlflow-data:
-  shipsafe-state:
+  caddy-data:
   shipsafe-reports:
   prefect-data:

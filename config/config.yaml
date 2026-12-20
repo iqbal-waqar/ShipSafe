@@ -27,6 +27,13 @@ split:
   valid_end: "2026-10-01"                 # valid: train_end <= pickup < valid_end
   test_end: "2026-11-01"                  # test:  valid_end <= pickup < test_end
 
+retraining:                               # the weekly run, once new results have come in
+  min_new_deliveries: 500                 # fewer than this: retrain on the original file only
+  test_days: 31                           # test on the newest month...
+  min_test_rows: 1000                     # ...going further back if that month is too quiet
+  valid_days: 16
+  min_valid_rows: 500
+
 model:                                    # chosen on the validation window, see docs/diagnosis.md
   max_iter: 200
   learning_rate: 0.05
@@ -56,3 +63,6 @@ monitoring:
   live_auc_drop_alert: 0.05               # live AUC may not fall more than this below test AUC
   low_band_late_rate_alert: 0.15
   unknown_driver_share_alert: 0.10
+  window_days: 30                         # from the store: check the predictions of this period
+  min_window_rows: 1000                   # ...or the newest this many, if the period was quiet
+  min_store_rows: 200                     # weekly run: below this the store is not worth checking

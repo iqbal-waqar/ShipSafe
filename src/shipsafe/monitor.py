@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import mlflow
@@ -276,23 +276,37 @@ def build_report(
 def training_reference(model) -> tuple[pd.DataFrame, np.ndarray]:
     """Reference distribution (features + predictions) for drift checks.
 
-    Rebuilt from the raw data file named in the model's metadata with the same point-in-time
-    pipeline. The reference window is the model's **test** window (the most recent held-out
+    The reference window is the model's **test** window (the most recent held-out
     month): its driver histories are as deep as production's, whereas rows from the first
     training weeks have almost no driver history and would always look "drifted" on the
     driver features."""
-    py = model.unwrap_python_model()
-    meta = py.metadata
-    raw_path = settings.paths.raw_data.parents[1] / meta["data_path"]
-    if not raw_path.exists():
-        raw_path = settings.paths.raw_data
-    df = pd.read_csv(raw_path, dtype={"driver_id": str, "delivery_id": str})
-    X = build_features(df, py.history)
-    local = pd.to_datetime(df["pickup_time"], format="ISO8601")
-    start, end = (pd.Timestamp(s) for s in meta["date_ranges"]["test"].split(" to "))
-    X = X[(local >= start) & (local < end + pd.Timedelta(days=1))]
-    p = py.estimator.predict_proba(X)[:, 1]
+    X, p, _ = scored_test_window(model)
     return X, p
+
+
+def scored_test_window(model) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+    """The model's held-out test window: features, predictions and the real outcomes."""
+    py = model.unwrap_python_model()
+    df = getattr(py, "test_window", None)
+    if df is None:  # an older version: cut the window out of the original file again
+        df = pd.read_csv(settings.paths.raw_data, dtype={"driver_id": str, "delivery_id": str})
+        local = pd.to_datetime(df["pickup_time"], format="ISO8601")
+        start, end = (pd.Timestamp(s) for s in py.metadata["date_ranges"]["test"].split(" to "))
+        df = df[(local >= start) & (local < end + pd.Timedelta(days=1))]
+    X = build_features(df, py.history)
+    return X, py.estimator.predict_proba(X)[:, 1], df["late"].to_numpy()
+
+
+def recent_from_store(store: PredictionStore) -> pd.DataFrame:
+    """The predictions worth checking: the last ``window_days``, or the newest
+    ``min_window_rows`` if that period was quiet. ``late`` is empty where no result is known."""
+    df = store.predictions_and_results()
+    has_id = df["delivery_id"].notna()
+    df = pd.concat([df[has_id].drop_duplicates("delivery_id", keep="last"), df[~has_id]])
+    df = df.sort_values("predicted_at", kind="stable")
+    since = datetime.now(UTC) - timedelta(days=settings.monitoring.window_days)
+    in_window = int((pd.to_datetime(df["predicted_at"], utc=True, format="ISO8601") >= since).sum())
+    return df.tail(max(in_window, settings.monitoring.min_window_rows)).reset_index(drop=True)
 
 
 def write_html(report: MonitoringReport, path: Path) -> Path:
@@ -347,11 +361,10 @@ def run_monitoring(
     outcomes = None
     if from_store:
         store = PredictionStore()
-        current = store.predictions_with_outcomes()
+        current = recent_from_store(store)
         if current.empty:
-            current = store.predictions()
-        if "late" in current.columns:
-            outcomes = current["late"]
+            raise SystemExit("the prediction store is empty; score some deliveries first")
+        outcomes = current["late"]
     elif current is None:
         current = pd.read_csv(
             settings.paths.live_data, dtype={"driver_id": str, "delivery_id": str}

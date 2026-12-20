@@ -22,10 +22,8 @@ reports/
 data/predictions.db
 driver_stats.csv
 
-# legacy exercise state
-legacy/mlflow.db
-legacy/mlruns/
-legacy/driver_stats.csv
+# old exercise folder (removed from the repo, see git history)
+legacy/
 
 # editors / os
 .vscode/

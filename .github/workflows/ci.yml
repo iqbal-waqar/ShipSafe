@@ -45,14 +45,14 @@ jobs:
 
       - name: Lint
         run: |
-          ruff check src api tests scripts pipelines
-          black --check src api tests scripts pipelines
+          ruff check src backend tests scripts pipelines
+          black --check src backend tests scripts pipelines
 
       - name: Unit tests (fast)
         run: pytest -m "not slow" -q
 
       - name: Full tests with coverage (trains a real model, runs the gate, API, monitoring)
-        run: pytest -q --cov=src/shipsafe --cov=api --cov-report=term --cov-report=xml --cov-fail-under=80
+        run: pytest -q --cov=src/shipsafe --cov=backend --cov-report=term --cov-report=xml --cov-fail-under=80
 
       - name: End-to-end pipeline on a fresh registry
         run: |
@@ -89,7 +89,7 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Smoke test the image
         run: |
-          docker run --rm shipsafe:ci python -c "import shipsafe, api.main; print('import ok', shipsafe.__version__)"
+          docker run --rm shipsafe:ci python -c "import shipsafe, backend.main; print('import ok', shipsafe.__version__)"
 
   publish:
     name: Push image to GHCR

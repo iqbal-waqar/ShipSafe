@@ -31,7 +31,7 @@ source .venv/bin/activate
 
 make train           # train, log to MLflow, register, run the promotion gate
 make check-live      # score the first live week through the production model
-make test            # 53 tests, ~30 s, with coverage
+make test            # 103 tests, ~1 min, with coverage
 make serve           # FastAPI + web UI on http://localhost:8000  (Swagger at /docs)
 make mlflow-ui       # MLflow on http://localhost:5000
 ```
@@ -42,10 +42,21 @@ Or everything in containers:
 cp .env.example .env
 docker compose up --build                       # mlflow :5000, api + web UI :8000
 docker compose --profile orchestration up       # + Prefect server :4200 and the weekly scheduler
+docker compose --profile https up -d --build     # on a server: adds HTTPS for SITE_DOMAIN from .env
 ```
 
 The `trainer` service trains and promotes a first model if the registry is empty, so the API
 starts with a production model.
+
+**On a public server**, set `SITE_DOMAIN` in `.env` to the machine's DNS name and open only ports 80
+and 443. Caddy gets and renews the certificate. Every other port listens on the machine itself only;
+reach MLflow or Prefect from a laptop with `ssh -L 5000:localhost:5000 user@server`.
+
+**The weekly loop.** Every Monday at 02:00 Karachi time the scheduler adds finished deliveries
+(scored ones whose real result was recorded, on the Predict page or with `POST /outcome`) to the
+training data, retrains, runs the gate, reloads the API if a better model was promoted, and checks
+the live model on the newest predictions. New results are used once 500 are available; the test
+window then moves forward to the newest month. `make pipeline` runs the same job once, now.
 
 ## What "production ready" means here
 
@@ -96,8 +107,14 @@ shipsafe/
 │   ├── store.py                 prediction / outcome / alert / notification store (SQLAlchemy: SQLite or PostgreSQL)
 │   ├── notify.py                risk-band email templates, SMTP delivery with dry-run
 │   └── monitor.py               drift, live accuracy, alerts, HTML report
-├── api/main.py                  FastAPI: /predict, /predict/batch, /outcome, /health, /model-info, /reload,
-│                                /models, /monitoring/latest, /predictions/summary, /diagnosis, /plots, /rollback
+├── backend/                     FastAPI service
+│   ├── main.py                  app factory: middleware, lifespan, static frontend, routers
+│   ├── auth.py                  admin JWT / service-key dependency
+│   ├── routes/                  HTTP endpoints (health, auth, predict, model, monitoring, notify)
+│   ├── schemas/                 pydantic request/response models
+│   ├── interactors/             use cases: predict, notify, registry, monitoring
+│   ├── services/                third-party integrations: MLflow registry, SMTP email
+│   └── database/                prediction-store access
 ├── frontend/                    web UI (plain HTML/CSS/JS, served by the API at /)
 │   ├── html/index.html          Predict · Performance · Monitoring · Model history
 │   ├── css/styles.css           design tokens, light/dark theme, responsive layout
@@ -108,10 +125,9 @@ shipsafe/
 │   ├── diagnose.py              reproduce the failure, one number per bug
 │   ├── replay_live.py           push the live week through the API + post outcomes
 │   └── rollback.py              one-command rollback
-├── tests/                       53 tests: parity, leakage, timezone, split, validation,
+├── tests/                       103 tests: parity, leakage, timezone, split, validation,
 │                                gate accept/refuse, rollback, API contract, drift, offline-vs-live
 ├── docs/                        diagnosis, architecture, model card
-├── legacy/                      the original exercise code, kept for the before/after
 ├── .github/workflows/ci.yml     lint → tests → e2e train → Docker build → GHCR push
 ├── Dockerfile · docker-compose.yml · Makefile · pyproject.toml · requirements.txt
 ```
@@ -147,8 +163,8 @@ Set `SHIPSAFE_DATABASE_URL` and `MLFLOW_TRACKING_URI` in `.env` to point at any 
 is tested on both engines (`make test-postgres`), CI runs the store tests against a real PostgreSQL
 16 service, and `make db-check` verifies a connection without printing the password. Setup steps
 for Azure, including the cheap tier to pick, are in [docs/azure_postgres.md](docs/azure_postgres.md).
-Model artifacts (the pyfunc, plots) are files under `mlruns/`; in production they belong in Azure
-Blob Storage via the MLflow server's `--artifacts-destination`.
+Model artifacts (the pyfunc, plots) are files under `mlruns/`; `make move-models`
+copies them to Azure Blob Storage so other servers can load them.
 
 ## Web frontend
 

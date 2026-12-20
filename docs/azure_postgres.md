@@ -83,14 +83,32 @@ pip install mlflow[extras]   # provides mlflow db
 mlflow db upgrade "$MLFLOW_TRACKING_URI"
 ```
 
-then retrain once so the pyfunc artifacts exist. For production, artifacts should also move
-from `mlruns/` to Azure Blob Storage (`--artifacts-destination wasbs://...` on the MLflow server).
+then retrain once so the pyfunc artifacts exist.
+
+### Model files
+
+The database holds only the *path* of each model. The files stay in `mlruns/` on the machine that
+trained them, so another server cannot load those versions. Two ways to deploy:
+
+- **Start fresh (simplest).** `docker compose up` uses its own MLflow database and trains a first
+  model on the server. Nothing to move; the old version history stays behind.
+- **Keep the history.** Create a storage account with a container called `models`, put its
+  connection string in `.env` as `AZURE_STORAGE_CONNECTION_STRING`, then on the laptop run:
+
+  ```bash
+  pip install azure-storage-blob
+  make move-models TO=wasbs://models@ACCOUNT.blob.core.windows.net/shipsafe
+  ```
+
+  It uploads the files, checks that they arrived, and only then updates the paths. Local files are
+  kept. On the server, set `MLFLOW_BACKEND_URI` to the Azure `mlflow` database URL.
 
 ## 6. Run against Azure
 
 - **Local processes**: `make serve`, `make train`, `make monitor` all read `.env`, so they now use
   Azure. Restart `make serve` after editing `.env`.
-- **Docker Compose**: the same two variables override the bundled `postgres` container.
+- **Docker Compose**: `SHIPSAFE_DATABASE_URL` and `MLFLOW_BACKEND_URI` override the bundled
+  `postgres` container.
 - **Azure Container Apps** (planned): set the two URLs as Container Apps secrets.
 
 ## 7. Cost control

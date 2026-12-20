@@ -35,6 +35,24 @@ class TimeSplit:
             assert self.train["pickup_local"].max() < self.test["pickup_local"].min()
 
 
+def rolling_cutoffs(df: pd.DataFrame) -> tuple[pd.Timestamp, pd.Timestamp, pd.Timestamp]:
+    """(train_end, valid_end, test_end) counted back from the newest delivery in ``df``.
+
+    The fixed dates in the config fit the original file. Once new deliveries arrive, the model has
+    to be tested on the newest ones, so the windows move forward with the data."""
+    cfg = settings.retraining
+    day = add_pickup_local(df)["pickup_local"].dt.normalize().sort_values()
+
+    def window_start(end: pd.Timestamp, days: int, min_rows: int) -> pd.Timestamp:
+        earlier = day[day < end]
+        return min(end - pd.Timedelta(days=days), earlier.iloc[-min(min_rows, len(earlier))])
+
+    test_end = day.iloc[-1] + pd.Timedelta(days=1)
+    valid_end = window_start(test_end, cfg.test_days, cfg.min_test_rows)
+    train_end = window_start(valid_end, cfg.valid_days, cfg.min_valid_rows)
+    return train_end, valid_end, test_end
+
+
 def time_split(
     df: pd.DataFrame,
     train_end: pd.Timestamp = settings.split.train_end,

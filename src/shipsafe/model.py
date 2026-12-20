@@ -18,6 +18,7 @@ from shipsafe.features import RAW_REQUEST_COLUMNS, DriverHistory, build_features
 ARTIFACT_ESTIMATOR = "estimator"
 ARTIFACT_HISTORY = "driver_history"
 ARTIFACT_METADATA = "metadata"
+ARTIFACT_TEST_WINDOW = "test_window"
 
 
 class LateDeliveryModel(mlflow.pyfunc.PythonModel):
@@ -27,6 +28,11 @@ class LateDeliveryModel(mlflow.pyfunc.PythonModel):
         self.estimator = joblib.load(context.artifacts[ARTIFACT_ESTIMATOR])
         self.history = DriverHistory.load(context.artifacts[ARTIFACT_HISTORY])
         self.metadata = json.loads(Path(context.artifacts[ARTIFACT_METADATA]).read_text())
+        # Versions registered before this artifact existed do not have it.
+        window = context.artifacts.get(ARTIFACT_TEST_WINDOW)
+        self.test_window = (
+            pd.read_csv(window, dtype={"driver_id": str, "delivery_id": str}) if window else None
+        )
 
     # Exposed so the gate, tests and the API can reuse the exact serving path.
     def features(self, raw: pd.DataFrame) -> pd.DataFrame:
@@ -42,9 +48,9 @@ class LateDeliveryModel(mlflow.pyfunc.PythonModel):
 
 
 def save_bundle(
-    directory: Path, estimator, history: DriverHistory, metadata: dict
+    directory: Path, estimator, history: DriverHistory, metadata: dict, test_window: pd.DataFrame
 ) -> dict[str, str]:
-    """Write the three artifacts the pyfunc needs and return the ``artifacts`` mapping."""
+    """Write the artifacts the pyfunc needs and return the ``artifacts`` mapping."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     est_path = directory / "estimator.joblib"
@@ -52,10 +58,13 @@ def save_bundle(
     hist_dir = history.save(directory / "driver_history")
     meta_path = directory / "metadata.json"
     meta_path.write_text(json.dumps(metadata, indent=2, default=str))
+    window_path = directory / "test_window.csv"
+    test_window.to_csv(window_path, index=False)
     return {
         ARTIFACT_ESTIMATOR: str(est_path),
         ARTIFACT_HISTORY: str(hist_dir),
         ARTIFACT_METADATA: str(meta_path),
+        ARTIFACT_TEST_WINDOW: str(window_path),
     }
 
 

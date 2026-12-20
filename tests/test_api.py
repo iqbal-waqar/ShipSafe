@@ -61,14 +61,36 @@ def test_batch_endpoint(api_client):
     assert r.status_code == 200 and len(r.json()) == 2
 
 
+def test_by_hour_covers_the_day_and_stores_nothing(api_client):
+    scored = api_client.post("/predict", json=GOOD).json()
+    before = api_client.get("/predictions/summary").json()["total"]
+    r = api_client.post("/predict/by-hour", json=GOOD)
+    assert r.status_code == 200
+    assert [h["hour"] for h in r.json()] == list(range(24))
+    assert r.json()[9]["p_late"] == pytest.approx(scored["p_late"])  # 04:30 UTC is hour 9
+    assert api_client.get("/predictions/summary").json()["total"] == before
+
+
 def test_predictions_are_stored_and_outcomes_join(api_client):
     api_client.post("/predict", json={**GOOD, "delivery_id": "T-join"})
     r = api_client.post("/outcome", json={"delivery_id": "T-join", "late": 1})
     assert r.status_code == 200 and r.json()["recorded"] == 1
-    from api.main import store
+    from backend.database import get_store
 
-    joined = store.predictions_with_outcomes()
+    joined = get_store().predictions_with_outcomes()
     assert (joined["delivery_id"] == "T-join").any()
+
+
+def test_recent_rows_show_the_recorded_result(api_client):
+    api_client.post("/predict", json={**GOOD, "delivery_id": "T-result"})
+
+    def row():
+        recent = api_client.get("/predictions/summary").json()["recent"]
+        return next(r for r in recent if r["delivery_id"] == "T-result")
+
+    assert row()["late"] is None
+    api_client.post("/outcome", json={"delivery_id": "T-result", "late": 0})
+    assert row()["late"] == 0
 
 
 def test_reload_keeps_the_same_version_when_alias_unchanged(api_client, trained):
@@ -114,6 +136,21 @@ def test_plots_are_served_as_png(api_client):
     r = api_client.get("/plots/roc_curve")
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     assert api_client.get("/plots/not_a_plot").status_code == 422
+
+
+def test_evaluation_matches_the_registered_test_score(api_client):
+    info = api_client.get("/model-info").json()
+    body = api_client.get("/evaluation").json()
+    assert body["version"] == info["version"]
+    assert body["auc"] == pytest.approx(info["test_auc"], abs=1e-6)
+    assert body["roc"][0] == {"fpr": 0.0, "tpr": 0.0}
+    assert body["roc"][-1] == {"fpr": 1.0, "tpr": 1.0}
+    assert {r["feature"] for r in body["importance"]} == set(info["features"])
+    assert len(body["calibration"]) >= 5
+
+
+def test_evaluation_needs_a_login(anon_client):
+    assert anon_client.get("/evaluation").status_code == 401
 
 
 def test_frontend_is_served(api_client):
@@ -203,3 +240,21 @@ def test_notify_rejects_bad_email_and_unknown_request(api_client):
 def test_rollback_without_previous_is_409(api_client):
     r = api_client.post("/rollback", json={"reason": "pytest"})
     assert r.status_code in (200, 409)
+
+
+# ---------------------------------------------------------------- removing predictions
+def test_remove_one_prediction_then_all(api_client):
+    keep, drop = (api_client.post("/predict", json=GOOD).json()["request_id"] for _ in range(2))
+    assert api_client.delete(f"/predictions/{drop}").json() == {"removed": 1}
+    ids = [r["request_id"] for r in api_client.get("/predictions/summary").json()["recent"]]
+    assert keep in ids and drop not in ids
+    assert api_client.delete(f"/predictions/{drop}").status_code == 404
+    outcomes = api_client.get("/stats").json()["outcomes"]
+    assert api_client.delete("/predictions").json()["removed"] >= 1
+    assert api_client.get("/predictions/summary").json()["total"] == 0
+    assert api_client.get("/stats").json()["outcomes"] == outcomes  # what happened is kept
+
+
+def test_removing_predictions_requires_sign_in(anon_client):
+    assert anon_client.delete("/predictions").status_code == 401
+    assert anon_client.delete("/predictions/x").status_code == 401

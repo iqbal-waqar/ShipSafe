@@ -24,7 +24,7 @@ diagnose:  ## reproduce the original failure, one number per bug
 	$(PY) scripts/diagnose.py
 
 serve:  ## run the API + web frontend on :8000 (UI at /, Swagger at /docs)
-	.venv/bin/uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+	.venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 
 frontend:  ## open the web frontend in the browser (API must be running)
 	xdg-open http://localhost:8000/ 2>/dev/null || open http://localhost:8000/
@@ -44,7 +44,7 @@ replay:  ## replay the live week through the running API (fills the store)
 rollback:  ## move production back to the previous version
 	$(PY) scripts/rollback.py --reason "$(REASON)"
 
-pipeline:  ## run the full training flow once (Prefect if installed)
+pipeline:  ## run the weekly job once now: learn from new results, gate, monitor
 	$(PY) pipelines/training_flow.py
 
 prefect-ui:  ## run a local Prefect server + UI on :4200 (then `make pipeline` or `make schedule` in another terminal)
@@ -54,21 +54,24 @@ schedule:  ## register the weekly retraining schedule with the running Prefect s
 	PREFECT_API_URL=http://127.0.0.1:4200/api $(PY) pipelines/training_flow.py --serve
 
 test:  ## run the test suite with coverage
-	$(PY) -m pytest --cov=src/shipsafe --cov=api --cov-report=term-missing
+	$(PY) -m pytest --cov=src/shipsafe --cov=backend --cov-report=term-missing
 
 test-fast:  ## unit tests only (no training)
 	$(PY) -m pytest -m "not slow"
 
 lint:  ## ruff + black --check
-	.venv/bin/ruff check src api tests scripts pipelines
-	.venv/bin/black --check src api tests scripts pipelines
+	.venv/bin/ruff check src backend tests scripts pipelines
+	.venv/bin/black --check src backend tests scripts pipelines
 
 format:  ## auto-format
-	.venv/bin/ruff check --fix src api tests scripts pipelines
-	.venv/bin/black src api tests scripts pipelines
+	.venv/bin/ruff check --fix src backend tests scripts pipelines
+	.venv/bin/black src backend tests scripts pipelines
 
 audit:  ## scan dependencies for known vulnerabilities
 	.venv/bin/pip-audit -r requirements.txt
+
+move-models:  ## copy model files to shared storage, e.g. TO=wasbs://models@ACCOUNT.blob.core.windows.net/shipsafe
+	$(PY) scripts/move_model_files.py --to "$(TO)"
 
 docker-build:  ## build the service image
 	docker build -t shipsafe:latest .
@@ -82,6 +85,9 @@ up-all:  ## also start Prefect server + weekly scheduler
 down:  ## stop everything
 	docker compose --profile orchestration down
 
+hash-password:  ## generate ADMIN_PASSWORD_HASH and JWT_SECRET lines for .env
+	$(PY) scripts/hash_password.py
+
 db-check:  ## verify the configured prediction-store and MLflow databases (reads .env)
 	$(PY) scripts/check_db.py
 
@@ -91,4 +97,4 @@ test-postgres:  ## run the store tests against PostgreSQL (set SHIPSAFE_TEST_DAT
 reset:  ## delete local MLflow store, artifacts, prediction store and reports
 	rm -rf mlflow.db mlruns reports data/predictions.db
 
-.PHONY: help venv train train-worse check-live diagnose serve frontend mlflow-ui monitor monitor-store replay rollback pipeline prefect-ui schedule test test-fast test-postgres db-check lint format audit docker-build up up-all down reset
+.PHONY: help venv train train-worse check-live diagnose serve frontend mlflow-ui monitor monitor-store replay rollback pipeline prefect-ui schedule test test-fast test-postgres db-check hash-password lint format audit docker-build up up-all down reset

@@ -8,12 +8,37 @@
     num: (v, d = 3) => (v == null || Number.isNaN(v) ? "—" : Number(v).toFixed(d)),
     signed: (v, d = 3) => (v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(d)),
     time: (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—"),
+    day: (iso) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
     short: (s, n = 12) => (s ? s.slice(0, n) + (s.length > n ? "…" : "") : "—"),
   };
-  const bandColour = (b) => Charts.token({ low: "--low", medium: "--medium", high: "--high" }[b] || "--text-muted");
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const state = { info: null, summary: null, monitoring: null, models: null, diagnosis: null, last: null };
+  const state = { info: null, summary: null, monitoring: null, models: null, diagnosis: null, evaluation: null, last: null, allRecent: false };
+
+  // Plain names for the model's inputs. unit formats an average for the drift table.
+  const FEATURES = {
+    hour: ["Pickup hour", (v) => `${String(Math.floor(v)).padStart(2, "0")}:${String(Math.floor((v % 1) * 60)).padStart(2, "0")}`],
+    distance_km: ["Distance", (v) => `${v.toFixed(1)} km`],
+    parcel_weight_kg: ["Parcel weight", (v) => `${v.toFixed(1)} kg`],
+    raining: ["Rain", (v) => fmt.pct(v, 0)],
+    driver_late_rate: ["Driver's late rate", (v) => fmt.pct(v)],
+    driver_deliveries: ["Driver's past deliveries", (v) => v.toFixed(1)],
+  };
+  const ICONS = { hour: "hour", distance_km: "distance", parcel_weight_kg: "weight", raining: "rain", driver_late_rate: "driver", driver_deliveries: "parcel" };
+  const icon = (name) => `<svg class="ico" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const at = (v, lo, hi) => `${(Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 100).toFixed(2)}%`;
+  // Thin meter under a headline figure; the tick is what it is compared with.
+  const meter = (v, lo, hi, tick) => (v == null ? "" : `<span class="mini"><i style="width:${at(v, lo, hi)}"></i>${tick == null ? "" : `<em style="left:${at(tick, lo, hi)}"></em>`}</span>`);
+  const spark = (days) => {
+    const most = Math.max(...days.map((d) => d.volume), 1);
+    return `<span class="spark">${days.slice(-14).map((d) => `<i style="height:${at(d.volume, 0, most)}"></i>`).join("")}</span>`;
+  };
+  const featureName = (f) => FEATURES[f]?.[0] || f;
+  const featureAvg = (f, v) => (v == null ? "—" : FEATURES[f] ? FEATURES[f][1](v) : fmt.num(v));
+  const count = (n) => Number(n).toLocaleString("en");
+  const monthDay = (d) => new Date(`${d}T00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  // "2026-10-01 to 2026-10-31" becomes "Oct 1 to Oct 31"
+  const range = (r) => (r ? r.split(" to ").map(monthDay).join(" to ") : "—");
 
   // ------------------------------------------------------------------ theme
   const root = document.documentElement;
@@ -45,16 +70,15 @@
     return VIEWS.includes(v) ? v : "predict";
   }
   const PAGES = {
-    predict: ["Live service", "Predict a delivery"],
-    performance: ["Evaluation", "Model performance"],
-    monitoring: ["Operations", "Monitoring"],
-    history: ["Registry", "Model history"],
+    predict: "Predict a delivery",
+    performance: "Model performance",
+    monitoring: "Monitoring",
+    history: "Model history",
   };
   function showView(v) {
     VIEWS.forEach((name) => { $(`#view-${name}`).hidden = name !== v; });
     $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
-    $("#page-eyebrow").textContent = PAGES[v][0];
-    $("#page-title").textContent = PAGES[v][1];
+    $("#page-title").textContent = PAGES[v];
     closeSidebar();
     window.scrollTo({ top: 0 });
     load(v);
@@ -91,8 +115,8 @@
       const h = await API.health();
       el.className = "status ok";
       $(".status-text", el).textContent = "API online";
-      $("#sidebar-model").textContent = `production · v${h.model_version}`;
-      $("#chip-version").textContent = `model v${h.model_version}`;
+      $("#sidebar-model").textContent = `Model v${h.model_version} in production`;
+      $("#chip-version").textContent = `Model v${h.model_version}`;
     } catch (e) {
       el.className = "status down";
       $(".status-text", el).textContent = e.status === 503 ? "API up · no model" : "API unreachable";
@@ -101,7 +125,7 @@
     $("#footer-api").textContent = API.base;
     if (!state.info) {
       state.info = await API.modelInfo().catch(() => null);
-      if (state.info) $("#chip-auc").textContent = `test AUC ${fmt.num(state.info.test_auc)}`;
+      if (state.info) $("#chip-auc").textContent = `AUC ${fmt.num(state.info.test_auc)}`;
     }
   }
 
@@ -115,7 +139,8 @@
         ]);
         if (!state.monitoring) state.monitoring = await API.monitoring().catch(() => null);
       } else if (view === "performance") {
-        [state.info, state.diagnosis] = await Promise.all([API.modelInfo(), API.diagnosis().catch(() => [])]);
+        [state.info, state.diagnosis, state.evaluation] = await Promise.all([
+          API.modelInfo(), API.diagnosis().catch(() => []), API.evaluation().catch(() => null)]);
       } else if (view === "monitoring") {
         [state.monitoring, state.summary] = await Promise.all([API.monitoring().catch((e) => ({ error: e.message })), API.summary().catch(() => null)]);
       } else if (view === "history") {
@@ -128,14 +153,13 @@
   }
 
   function renderStrip() {
-    const info = state.info, sum = state.summary, lp = state.monitoring?.live_performance;
+    const info = state.info, sum = state.summary, live = state.monitoring?.live_performance || sum?.live;
     if (info) {
-      $("#strip-version").textContent = `v${info.version}`;
-      $("#strip-auc").innerHTML = `${fmt.num(info.test_auc)}<span class="sub">baseline ${fmt.num(info.baseline_test_auc)}</span>`;
+      $("#strip-version").innerHTML = `v${esc(info.version)}<span class="sub">trained ${esc(monthDay((info.trained_at || "").slice(0, 10)))}</span>`;
+      $("#strip-auc").innerHTML = `${fmt.num(info.test_auc)}${meter(info.test_auc, 0.5, 1, info.baseline_test_auc)}<span class="sub">baseline ${fmt.num(info.baseline_test_auc)}</span>`;
     }
-    if (lp) $("#strip-live").innerHTML = `${fmt.num(lp.auc)}<span class="sub">${lp.rows} with outcomes</span>`;
-    else if (sum?.live) $("#strip-live").innerHTML = `${fmt.num(sum.live.auc)}<span class="sub">${sum.live.rows} with outcomes</span>`;
-    if (sum) $("#strip-count").innerHTML = `${sum.total ?? 0}<span class="sub">${sum.mean_latency_ms != null ? sum.mean_latency_ms.toFixed(1) + " ms avg" : ""}</span>`;
+    if (live) $("#strip-live").innerHTML = `${fmt.num(live.auc)}${meter(live.auc, 0.5, 1, live.test_auc)}<span class="sub">${count(live.rows)} with outcomes</span>`;
+    if (sum) $("#strip-count").innerHTML = `${count(sum.total ?? 0)}${spark(sum.per_day || [])}<span class="sub">${sum.mean_latency_ms != null ? sum.mean_latency_ms.toFixed(1) + " ms each" : ""}</span>`;
   }
 
   function render(view) {
@@ -186,6 +210,7 @@
       const res = await API.predict(payload);
       state.last = res;
       showResult(res, payload);
+      renderHours(payload, res);
       state.summary = await API.summary().catch(() => state.summary);
       renderRecent();
     } catch (e) {
@@ -220,8 +245,8 @@
   // text / html preview tabs; the html frame is re-rendered from the edited text
   function refreshHtmlPreview() {
     if (!state.last) return;
-    const url = `${API.base}/notify/preview/${state.last.request_id}/html?body=${encodeURIComponent($("#np-body").value)}`;
-    $("#np-frame").src = url;
+    const path = `/notify/preview/${state.last.request_id}/html?body=${encodeURIComponent($("#np-body").value)}`;
+    API.fetchText(path).then((html) => { $("#np-frame").srcdoc = html; }).catch((e) => notifyStatus("failed", e.message));
   }
   $$(".seg button").forEach((b) => b.addEventListener("click", () => {
     $$(".seg button").forEach((x) => x.classList.toggle("active", x === b));
@@ -257,10 +282,11 @@
     box.hidden = false;
     box.classList.remove("fade"); void box.offsetWidth; box.classList.add("fade");
     Charts.gauge($("#gauge"), res.p_late, res.risk_band);
-    $("#gauge-value").textContent = fmt.pct(res.p_late, 0);
+    $("#gauge-value").innerHTML = `${Math.round(res.p_late * 100)}<small>%</small>`;
     const band = $("#gauge-band");
     band.textContent = `${res.risk_band} risk`;
     band.className = `gauge-band band-${res.risk_band}`;
+    $("#result-card").dataset.band = res.risk_band;
     const f = res.features;
     const notes = {
       low: "Likely on time. No action needed.",
@@ -269,158 +295,296 @@
     };
     $("#result-note").textContent = notes[res.risk_band];
     const rows = [
-      ["hour (Karachi)", `${f.hour}:00`, `from ${payload.pickup_time_utc}`],
-      ["distance_km", f.distance_km, ""],
-      ["parcel_weight_kg", f.parcel_weight_kg, ""],
-      ["raining", f.raining, ""],
-      ["driver_late_rate", fmt.num(f.driver_late_rate), f.driver_deliveries === 0 ? "unknown driver → global rate" : "smoothed, point-in-time"],
-      ["driver_deliveries", f.driver_deliveries, "before this pickup"],
+      ["hour", "Pickup hour", `${String(f.hour).padStart(2, "0")}:00`, "Karachi time"],
+      ["distance", "Distance", `${f.distance_km} km`],
+      ["weight", "Parcel weight", `${f.parcel_weight_kg} kg`],
+      ["rain", "Rain", f.raining ? "Yes" : "No"],
+      ["driver", "Driver's late rate", fmt.pct(f.driver_late_rate, 0), f.driver_deliveries
+        ? `from ${f.driver_deliveries} earlier ${f.driver_deliveries === 1 ? "delivery" : "deliveries"}` : "new driver, so the average is used"],
     ];
-    $("#feature-table").innerHTML = rows.map(([k, v, note]) =>
-      `<tr><td><code>${esc(k)}</code></td><td class="num">${esc(v)}</td><td class="muted small">${esc(note)}</td></tr>`).join("");
-    $("#result-meta").textContent = `model version ${res.model_version} · request ${res.request_id.slice(0, 8)}`;
+    $("#feature-table").innerHTML = rows.map(([ic, k, v, note]) =>
+      `<dt>${icon(ic)}${esc(k)}</dt><dd><b>${esc(v)}</b>${note ? ` <span class="muted small">${esc(note)}</span>` : ""}</dd>`).join("");
+    $("#result-meta").textContent = `Model v${res.model_version}, request ${res.request_id.slice(0, 8)}`;
+  }
+
+  // The same delivery scored at all 24 hours. A preview on the server: nothing is logged.
+  async function renderHours(payload, res) {
+    const hours = await API.predictByHour(payload).catch(() => null);
+    if (state.last !== res) return; // a newer score replaced this one
+    $("#hours-box").hidden = !hours;
+    if (!hours) return;
+    const most = Math.max(...hours.map((h) => h.p_late), 0.4), now = res.features.hour;
+    const clock = (h) => `${String(h).padStart(2, "0")}:00`;
+    $("#hours").innerHTML = hours.map((h) => `<div class="${h.hour === now ? "now" : ""}" data-tip="${clock(h.hour)}, ${fmt.pct(h.p_late, 0)} chance late" tabindex="0">
+      <span><i class="${esc(h.risk_band)}" data-anchor style="height:${at(h.p_late, 0, most)}"></i></span><small>${h.hour % 6 === 0 || h.hour === 23 ? clock(h.hour) : ""}</small></div>`).join("");
+    const day = hours.filter((h) => h.hour >= 8 && h.hour <= 22);
+    const best = day.reduce((a, b) => (b.p_late < a.p_late ? b : a));
+    $("#hours-note").textContent = best.p_late < res.p_late - 0.02
+      ? `Safest between 8:00 and 22:00 is ${clock(best.hour)}, with a ${fmt.pct(best.p_late, 0)} chance late.`
+      : "This is already one of the safest hours to send it.";
+  }
+
+  // The real result of a delivery. The weekly retrain learns from these.
+  function resultCell(r) {
+    if (!r.delivery_id) return `<span class="muted small">needs an ID</span>`;
+    const button = (late, text, cls = "") => `<button type="button" class="outcome ${cls}" data-delivery="${esc(r.delivery_id)}" data-late="${late}">${text}</button>`;
+    if (r.late == null) return button(0, "On time") + button(1, "Late");
+    return button(r.late ? 0 : 1, r.late ? "Was late" : "Was on time", r.late ? "known late" : "known");
   }
 
   function renderRecent() {
     const tb = $("#recent-table tbody");
     const rows = state.summary?.recent || [];
+    $("#clear-recent").hidden = !rows.length;
+    $("#recent-more").hidden = true;
     if (!rows.length) { tb.innerHTML = `<tr><td colspan="6" class="muted">No predictions yet</td></tr>`; return; }
-    tb.innerHTML = rows.map((r) => `<tr>
-      <td class="muted small">${esc(fmt.time(r.predicted_at))}</td>
-      <td class="num">${esc(r.delivery_id || "—")}</td>
-      <td class="num">${esc(r.driver_id)}</td>
-      <td class="num">${fmt.pct(r.p_late)}</td>
+    const shown = state.allRecent ? rows : rows.slice(0, 8);
+    $("#recent-more").hidden = shown.length === rows.length;
+    $("#recent-more").textContent = `Show ${rows.length - shown.length} more`;
+    tb.innerHTML = shown.map((r) => `<tr>
+      <td class="muted small num">${esc(fmt.day(r.predicted_at))}</td>
+      <td class="num">${esc(r.delivery_id || "No ID")}<br><span class="muted small">${esc(r.driver_id)}</span></td>
+      <td class="num"><span class="chance"><i class="${esc(r.risk_band)}" style="width:${(r.p_late * 100).toFixed(1)}%"></i></span>${fmt.pct(r.p_late, 0)}</td>
       <td><span class="pill band-${esc(r.risk_band)}">${esc(r.risk_band)}</span></td>
-      <td class="num">v${esc(r.model_version)}</td></tr>`).join("");
+      <td class="num">${resultCell(r)}</td>
+      <td><button type="button" class="row-remove" data-id="${esc(r.request_id)}" aria-label="Remove prediction for ${esc(r.delivery_id || r.driver_id)}" title="Remove">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></td></tr>`).join("");
   }
 
+  $("#recent-more").addEventListener("click", () => { state.allRecent = true; renderRecent(); });
+
+  async function removePredictions(question, call) {
+    if (!confirm(question)) return;
+    try {
+      const r = await call();
+      toast(r.removed === 1 ? "Prediction removed" : `${r.removed} predictions removed`);
+      state.summary = await API.summary();
+      render("predict");
+    } catch (e) { toast(e.message); }
+  }
+  $("#recent-table").addEventListener("click", (ev) => {
+    const btn = ev.target.closest(".row-remove");
+    if (btn) removePredictions("Remove this prediction? It is deleted from the database and can't be undone.", () => API.removePrediction(btn.dataset.id));
+  });
+  $("#recent-table").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".outcome");
+    if (!btn) return;
+    const { delivery, late } = btn.dataset, text = late === "1" ? "late" : "on time";
+    if (btn.classList.contains("known") && !confirm(`Change ${delivery} to ${text}?`)) return;
+    try {
+      await API.recordResult(delivery, Number(late));
+      toast(`${delivery} recorded as ${text}`);
+      state.summary = await API.summary();
+      render("predict");
+    } catch (e) { toast(e.message); }
+  });
+  $("#clear-recent").addEventListener("click", () => removePredictions(
+    `Remove all ${state.summary?.total ?? ""} stored predictions, not only the ones listed here? Live accuracy on the Monitoring page will be empty until new deliveries are scored. The weekly training will not be able to learn from them. This can't be undone.`,
+    () => API.removeAllPredictions()));
+
   // ------------------------------------------------------------------ performance
+  const scale = (ticks, lo, hi) => ticks.map(([v, text]) => `<i style="left:${at(v, lo, hi)}">${text}</i>`).join("");
+
   function renderPerformance() {
-    const info = state.info;
+    const info = state.info, diag = state.diagnosis || [], ev = state.evaluation;
     if (info) {
       $("#kpi-version").textContent = `v${info.version}`;
-      $("#kpi-auc").textContent = fmt.num(info.test_auc);
-      $("#kpi-auc-sub").textContent = info.baseline_test_auc != null ? `${fmt.signed(info.test_auc - info.baseline_test_auc)} vs baseline` : "";
+      $("#kpi-auc").innerHTML = fmt.num(info.test_auc) + meter(info.test_auc, 0.5, 1, info.baseline_test_auc);
+      $("#kpi-auc-sub").textContent = info.baseline_test_auc != null ? `${fmt.signed(info.test_auc - info.baseline_test_auc, 4)} against the baseline` : "";
       $("#kpi-auc-sub").className = "kpi-sub " + (info.test_auc >= info.baseline_test_auc ? "good" : "bad");
-      $("#kpi-baseline").textContent = fmt.num(info.baseline_test_auc);
-      $("#kpi-test-range").textContent = info.date_ranges?.test || "—";
-      $("#kpi-train-range").textContent = `trained ${info.date_ranges?.train || "—"}`;
-      $("#plot-roc").src = API.plot("roc_curve");
-      $("#plot-cal").src = API.plot("calibration_curve");
-      $("#plot-imp").src = API.plot("feature_importance");
+      $("#kpi-baseline").innerHTML = fmt.num(info.baseline_test_auc) + meter(info.baseline_test_auc, 0.5, 1);
+      const parts = [["Trained on", "train"], ["Tuned on", "valid"], ["Tested on", "test"]].map(([name, key]) => {
+        const r = info.date_ranges?.[key];
+        if (!r) return "";
+        const [a, b] = r.split(" to ").map((d) => new Date(d)), days = Math.round((b - a) / 864e5) + 1;
+        return `<div class="${key}" style="flex-grow:${days}"><i></i><b>${name}</b><span>${esc(range(r))}</span><small>${days} days</small></div>`;
+      });
+      $("#periods").innerHTML = parts.join("");
+      $("#kpi-test-range").textContent = range(info.date_ranges?.test);
+      $("#kpi-train-range").textContent = `trained on ${range(info.date_ranges?.train)}`;
       $("#provenance").innerHTML = [
-        ["Model", info.model_name], ["Version", info.version], ["Trained at", info.trained_at],
-        ["Train window", info.date_ranges?.train], ["Validation window", info.date_ranges?.valid],
-        ["Test window", info.date_ranges?.test], ["Data SHA-256", info.data_sha256],
-        ["Git commit", info.git_commit], ["Features", (info.features || []).join(", ")],
-        ["Risk bands", `low < ${fmt.pct(info.risk_bands?.low, 0)} · medium < ${fmt.pct(info.risk_bands?.medium, 0)} · else high`],
-      ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v ?? "—")}</dd>`).join("");
+        ["Trained", fmt.time(info.trained_at)],
+        ["Inputs", (info.features || []).map(featureName).join(", ")],
+        ["Risk labels", `Low under ${fmt.pct(info.risk_bands?.low, 0)}, medium under ${fmt.pct(info.risk_bands?.medium, 0)}, high from there up`],
+        ["Data fingerprint", info.data_sha256, true], ["Git commit", info.git_commit, true],
+      ].map(([k, v, code]) => `<dt>${k}</dt><dd${code ? ' class="mono"' : ""}>${esc(v ?? "—")}</dd>`).join("");
     }
-    const diag = state.diagnosis || [];
-    const tb = $("#diag-table tbody");
-    tb.innerHTML = diag.map((r, i) => `<tr class="${i === diag.length - 1 ? "highlight" : ""}">
-      <td>${esc(r.variant)}</td><td class="num">${fmt.num(r.offline_auc)}</td><td class="num">${fmt.num(r.live_auc)}</td>
-      <td class="num">${fmt.signed(r.gap)}</td><td class="num">${fmt.pct(r.low_risk_late_rate)}</td></tr>`).join("")
-      || `<tr><td colspan="5" class="muted">Run <code>make diagnose</code> to generate this table</td></tr>`;
-    if (diag.length) {
-      const cats = diag.map((r) => r.variant.replace(/\s*\(.*\)/, ""));
-      Charts.grouped($("#diag-chart"), cats, [
-        { name: "Offline AUC", colour: Charts.token("--text-muted"), values: diag.map((r) => r.offline_auc) },
-        { name: "Live AUC", colour: Charts.token("--primary"), values: diag.map((r) => r.live_auc) },
-      ], { max: 1, height: 280 });
+
+    $("#story").hidden = diag.length < 2;
+    if (diag.length > 1) {
+      [diag[0], diag[diag.length - 1]].forEach((r, i) => {
+        $(`#story-off-${i}`).textContent = fmt.num(r.offline_auc);
+        $(`#story-live-${i}`).textContent = fmt.num(r.live_auc);
+      });
+      Charts.slope($("#slope"), [["--high-mark", diag[0]], ["--low-mark", diag[diag.length - 1]]].map(([colour, r]) => ({ colour, from: r.offline_auc, to: r.live_auc })));
     }
+    const [lo, hi] = [0.5, 0.9];
+    $("#diag-scale").innerHTML = scale([0.5, 0.6, 0.7, 0.8, 0.9].map((v) => [v, v.toFixed(1)]), lo, hi);
+    $("#diag-table tbody").innerHTML = diag.map((r, i) => {
+      const [, name, note] = r.variant.match(/^(.*?)(?:\s*\((.*)\))?$/);
+      const a = Math.min(r.offline_auc, r.live_auc), b = Math.max(r.offline_auc, r.live_auc);
+      return `<tr class="${i === diag.length - 1 ? "highlight" : ""}">
+        <td><b>${esc(name[0].toUpperCase() + name.slice(1))}</b>${note ? `<br><span class="muted small">${esc(note)}</span>` : ""}</td>
+        <td><div class="track" tabindex="0" data-tip="Testing ${fmt.num(r.offline_auc)}, real ${fmt.num(r.live_auc)}">
+          <i class="span" data-anchor style="left:${at(a, lo, hi)};right:calc(100% - ${at(b, lo, hi)})"></i>
+          <i class="pt ring" style="left:${at(r.offline_auc, lo, hi)}"></i><i class="pt" style="left:${at(r.live_auc, lo, hi)}"></i></div></td>
+        <td class="num">${fmt.num(r.offline_auc)}</td><td class="num"><b>${fmt.num(r.live_auc)}</b></td>
+        <td class="num">${fmt.num(Math.abs(r.gap))}</td><td class="num">${fmt.pct(r.low_risk_late_rate)}</td></tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted">Run <code>make diagnose</code> to generate this table</td></tr>`;
+
+    if (!ev) {
+      for (const id of ["#plot-roc", "#plot-cal", "#plot-imp"]) $(id).innerHTML = `<p class="muted">Could not load this chart.</p>`;
+      return;
+    }
+    const pct = (v) => fmt.pct(v, 0);
+    Charts.diagonal($("#plot-roc"), ev.roc.map((r) => ({ x: r.fpr, y: r.tpr })), {
+      ticks: [0, 0.25, 0.5, 0.75, 1], xLabel: "On-time parcels flagged by mistake", yLabel: "Late parcels caught",
+      label: `ROC curve with AUC ${fmt.num(ev.auc)}`, tip: (p) => `Catches ${pct(p.y)} of late parcels, wrongly flags ${pct(p.x)} of on-time ones`,
+    });
+    const top = Math.ceil(Math.max(...ev.calibration.flatMap((c) => [c.predicted, c.observed])) * 5) / 5;
+    Charts.diagonal($("#plot-cal"), ev.calibration.map((c) => ({ x: c.predicted, y: c.observed })), {
+      max: top, ticks: Array.from({ length: Math.round(top * 5) + 1 }, (_, i) => i / 5), dots: true,
+      xLabel: "Chance late the model gave", yLabel: "Share really late",
+      label: "Calibration curve", tip: (p) => `Model said ${pct(p.x)}, ${pct(p.y)} were late`,
+    });
+    const most = Math.max(...ev.importance.map((r) => r.auc_drop), 0.001);
+    $("#plot-imp").innerHTML = ev.importance.map((r) => `<div data-tip="AUC drops by ${fmt.num(r.auc_drop, 4)}" tabindex="0">
+      <span>${icon(ICONS[r.feature] || "parcel")}${esc(featureName(r.feature))}</span><b>${fmt.num(Math.max(0, r.auc_drop))}</b>
+      <i data-anchor style="width:${at(r.auc_drop, 0, most)}"></i></div>`).join("");
   }
 
   // ------------------------------------------------------------------ monitoring
+  const VERDICT = { ok: "All clear", warn: "Worth a look", alert: "Needs attention" };
+
   function renderMonitoring() {
-    const rep = state.monitoring, sum = state.summary;
-    const banner = $("#mon-banner");
-    if (!rep || rep.error) {
-      banner.className = "banner";
-      $(".pill", banner).textContent = "—";
-      $("#mon-banner-text").textContent = rep?.error || "No monitoring report yet. Run `make monitor` or `make monitor-store`.";
-    } else {
-      const s = rep.status.toLowerCase();
-      banner.className = `banner ${s}`;
-      const pill = $(".pill", banner);
-      pill.textContent = rep.status; pill.className = `pill ${s}`;
-      $("#mon-banner-text").textContent = `Report ${fmt.time(rep.generated_at)} · model v${rep.model_version} · ${rep.current_rows} live rows vs ${rep.reference_rows} reference rows`;
+    const rep = state.monitoring?.error ? null : state.monitoring, sum = state.summary;
+    const hero = $("#mon-banner"), alerts = rep?.alerts || [];
+    const s = rep ? rep.status.toLowerCase() : "none";
+    hero.className = "hero status-hero";
+    $("#mon-title").innerHTML = `<i class="state ${esc(s)}"></i>${esc(rep ? VERDICT[s] || rep.status : "No report yet")}`;
+    $("#mon-banner-text").textContent = rep
+      ? `${count(rep.current_rows)} live deliveries compared with ${count(rep.reference_rows)} from testing, on model v${rep.model_version}.\nChecked ${fmt.time(rep.generated_at)}.`
+      : "Run make monitor to check the live deliveries.";
+    $("#alerts").innerHTML = alerts.map((a) => `<li><b>${esc(a.signal.replaceAll("_", " "))}</b> ${esc(a.message)}</li>`).join("");
+    const badge = $("#nav-alert-badge");
+    badge.hidden = !alerts.length;
+    badge.textContent = alerts.length;
 
-      const drift = rep.feature_drift || [];
-      Charts.hbar($("#drift-chart"), drift.map((d) => ({
-        label: d.feature, value: d.psi,
-        colour: Charts.token({ stable: "--low", drifting: "--medium", drifted: "--high" }[d.status]),
-      })), { thresholds: [{ value: 0.10, label: "warn" }, { value: 0.25, label: "alert" }], max: Math.max(0.3, ...drift.map((d) => d.psi * 1.2)), height: 240 });
-      $("#drift-table tbody").innerHTML = drift.map((d) => `<tr>
-        <td><code>${esc(d.feature)}</code></td><td class="num">${fmt.num(d.psi, 4)}</td><td class="num">${fmt.num(d.ks_p, 3)}</td>
-        <td class="num">${fmt.num(d.reference_mean)}</td><td class="num">${fmt.num(d.current_mean)}</td>
-        <td><span class="pill ${esc(d.status)}">${esc(d.status)}</span></td></tr>`).join("");
-
-      const pd = rep.prediction_drift || {};
-      $("#kpi-mean-p").textContent = fmt.pct(pd.current_mean);
-      $("#kpi-mean-p-sub").textContent = pd.relative_shift != null ? `${fmt.signed(pd.relative_shift * 100, 1)}% vs reference` : "";
-      $("#kpi-mean-p-sub").className = "kpi-sub " + (Math.abs(pd.relative_shift || 0) > 0.3 ? "bad" : "good");
-
-      const lp = rep.live_performance;
-      if (lp) {
-        $("#kpi-live-auc").textContent = fmt.num(lp.auc);
-        $("#kpi-live-sub").textContent = `${fmt.signed(-lp.drop)} vs test AUC ${fmt.num(lp.test_auc)} · ${lp.rows} with outcomes`;
-        $("#kpi-live-sub").className = "kpi-sub " + (lp.drop > 0.05 ? "bad" : "good");
-      }
-      const bands = rep.bands || [];
-      if (bands.length) {
-        Charts.vbar($("#band-chart"), bands.map((b) => ({ label: `${b.band} (${b.deliveries})`, value: b.late_rate || 0, colour: bandColour(b.band) })),
-          { yFormat: (v) => fmt.pct(v, 0), max: 0.6, height: 240 });
-      }
-      const alerts = rep.alerts || [];
-      const badge = $("#nav-alert-badge");
-      badge.hidden = !alerts.length;
-      badge.textContent = alerts.length;
-      $("#alerts").innerHTML = alerts.length
-        ? alerts.map((a) => `<li class="${esc(a.severity)}"><span class="pill ${esc(a.severity)}">${esc(a.severity)}</span><span><b>${esc(a.signal)}</b>: ${esc(a.message)}</span></li>`).join("")
-        : `<li class="muted">No alerts. All signals within thresholds.</li>`;
+    const live = rep?.live_performance || sum?.live;
+    const drift = rep?.feature_drift || [], bands = rep?.bands?.length ? rep.bands : sum?.live?.bands || [];
+    $("#versus").hidden = !live;
+    const diff = live?.test_auc == null ? null : live.auc - live.test_auc;
+    const steady = diff == null || diff >= -0.05; // monitoring.live_auc_drop_alert in the config
+    if (live) {
+      $("#versus").innerHTML = Charts.arc(live.auc, { tick: live.test_auc, colour: steady ? "--low-mark" : "--high-mark", label: "AUC live" })
+        + `<p>${diff == null ? "" : `<i></i>${fmt.num(live.test_auc)} in testing`}</p>`;
     }
-    if (sum) {
-      $("#kpi-preds").textContent = sum.total ?? "—";
-      $("#kpi-outcomes").textContent = sum.live?.rows ?? (sum.total ? "0" : "—");
-      if (sum.live && !rep?.live_performance) {
-        $("#kpi-live-auc").textContent = fmt.num(sum.live.auc);
-        $("#kpi-live-sub").textContent = `${sum.live.rows} deliveries with outcomes`;
-      }
-      const days = sum.per_day || [];
-      if (days.length) {
-        Charts.vbar($("#volume-chart"), days.slice(-14).map((d) => ({ label: d.day.slice(5), value: d.volume, colour: Charts.token("--primary") })), { height: 200 });
-      }
-      if (sum.live?.bands?.length && !rep?.bands?.length) {
-        Charts.vbar($("#band-chart"), sum.live.bands.map((b) => ({ label: `${b.band} (${b.deliveries})`, value: b.late_rate || 0, colour: bandColour(b.band) })),
-          { yFormat: (v) => fmt.pct(v, 0), max: 0.6, height: 240 });
-      }
+    const stable = drift.filter((d) => d.status === "stable").length, low = bands.find((b) => b.band === "low");
+    const checks = [];
+    if (live && diff != null) checks.push([steady, steady ? "Accuracy is holding" : "Accuracy has dropped", `${fmt.num(Math.abs(diff))} ${diff >= 0 ? "above" : "below"} testing`]);
+    if (drift.length) checks.push([stable === drift.length, stable === drift.length ? "Incoming data looks the same" : "Incoming data has changed", `${stable} of ${drift.length} inputs stable`]);
+    if (low) checks.push([low.late_rate <= 0.15, low.late_rate <= 0.15 ? "Low risk really is low" : "Low risk is not low enough", `${fmt.pct(low.late_rate, 0)} arrived late, the limit is 15%`]);
+    $("#checks").innerHTML = checks.map(([ok, title, note]) => `<li class="${ok ? "ok" : "bad"}">${icon(ok ? "check" : "cross")}<b>${title}</b><span>${note}</span></li>`).join("");
+
+    $("#kpi-preds").innerHTML = sum ? count(sum.total ?? 0) + spark(sum.per_day || []) : "—";
+    $("#kpi-outcomes").innerHTML = live ? count(live.rows) + (sum?.total ? meter(live.rows, 0, Math.max(sum.total, live.rows)) : "") : sum ? "0" : "—";
+    const pd = rep?.prediction_drift;
+    $("#kpi-mean-p").innerHTML = fmt.pct(pd?.current_mean) + meter(pd?.current_mean, 0, 0.5, pd?.reference_mean);
+    $("#kpi-mean-p-sub").textContent = pd ? `${fmt.pct(pd.reference_mean)} in testing` : "";
+
+    if (bands.length) {
+      $("#band-chart").innerHTML = bands.map((b) => `<div class="band ${esc(b.band)}">
+        <span class="band-name"><i></i>${esc(b.band[0].toUpperCase() + b.band.slice(1))} risk</span>
+        <b>${fmt.pct(b.late_rate, 0)}</b>
+        <span class="waffle" role="img" aria-label="${Math.round(b.late_rate * 100)} of every 100 were late">${Array.from({ length: 100 }, (_, i) => `<i${i < Math.round(b.late_rate * 100) ? ' class="on"' : ""}></i>`).join("")}</span>
+        <span class="band-sub">${count(Math.round(b.deliveries * b.late_rate))} of ${count(b.deliveries)} were late</span></div>`).join("");
+    }
+
+    const days = (sum?.per_day || []).slice(-14);
+    $("#volume-chart").classList.toggle("empty", !days.length);
+    if (days.length) {
+      const most = Math.max(...days.map((d) => d.volume));
+      $("#volume-chart").innerHTML = days.map((d, i) => `<div data-tip="${esc(monthDay(d.day))}: ${count(d.volume)} predictions, average chance late ${fmt.pct(d.mean_p, 0)}" tabindex="0">
+        <span class="col"><em>${d.volume === most || days.length < 8 ? count(d.volume) : ""}</em><i data-anchor style="height:${at(d.volume, 0, most)}"></i></span>
+        <small>${days.length < 8 || i % Math.ceil(days.length / 5) === 0 ? esc(monthDay(d.day)) : ""}</small></div>`).join("");
+    } else $("#volume-chart").innerHTML = `<p class="muted">No predictions yet.</p>`;
+
+    const warn = 0.1, bad = 0.25, hi = Math.max(0.35, ...drift.map((d) => d.psi * 1.1)); // psi_warn / psi_alert in the config
+    if (drift.length) {
+      $("#drift-table").innerHTML = drift.map((d) => `<div class="input" data-tip="PSI ${fmt.num(d.psi, 4)}, KS p-value ${d.ks_p < 0.001 ? "under 0.001" : fmt.num(d.ks_p)}" tabindex="0">
+        <div class="input-head">${icon(ICONS[d.feature] || "parcel")}<b>${esc(featureName(d.feature))}</b><span class="pill ${esc(d.status)}">${esc(d.status)}</span></div>
+        <div class="input-nums"><span><b>${esc(featureAvg(d.feature, d.current_mean))}</b>live average</span><span><b>${esc(featureAvg(d.feature, d.reference_mean))}</b>in testing</span></div>
+        <div class="zones" style="--a:${at(warn, 0, hi)};--b:${at(bad, 0, hi)}"><i class="${esc(d.status)}" data-anchor style="left:${at(d.psi, 0, hi)}"></i></div>
+        <small>Change score ${fmt.num(d.psi)}</small></div>`).join("");
     }
   }
 
   // ------------------------------------------------------------------ history
+  /* The gate logs each rule as text (shipsafe.promote). Say the ones that decided it in plain words;
+     anything unrecognised is shown as logged. */
+  function explainGate(m) {
+    const promoted = m.gate_decision === "promoted";
+    const parts = (m.gate_reason || "").replace(/^(refused|promoted): /, "").split("; ").filter(Boolean);
+    const said = parts.map((text) => {
+      let r = text.match(/^candidate AUC \S+ vs (baseline|production v(\S+)) \S+ \(gain (\S+), need >= (\S+)\)/);
+      if (r) {
+        const rival = r[2] ? `v${r[2]}` : "the simple baseline", gain = Number(r[3]), need = Number(r[4]);
+        if (gain >= need) return promoted ? `Beat ${rival} by ${fmt.num(gain, 4)}.` : "";
+        if (gain < 0) return `Worse than ${rival} by ${fmt.num(-gain)}.`;
+        return gain === 0 ? `No better than ${rival}. It needed ${fmt.num(need)} more.` : `Only ${fmt.num(gain, 4)} better than ${rival}. It needed ${fmt.num(need)}.`;
+      }
+      r = text.match(/^candidate Brier \S+ vs production \S+ \(delta (\S+), allowed <= (\S+)\)/);
+      if (r) return Number(r[1]) > Number(r[2]) ? "Its percentages are less accurate too." : "";
+      if (text.startsWith("no production model yet")) return "It was the first model to go live.";
+      if (text === "baseline is the bar") return "";
+      return text;
+    }).filter(Boolean);
+    return said.join(" ") || "No gate decision was logged.";
+  }
+
   function renderHistory() {
     const models = state.models || [];
     const prod = models.find((m) => m.alias === "production");
     const prev = models.find((m) => m.alias === "previous");
-    $("#rollback-btn").disabled = !prev;
+    $("#rollback-btn").hidden = !prev;
+    if (prev) $("#rollback-btn").textContent = `Roll back to v${prev.version}`;
+    $("#live-version").textContent = prod ? `v${prod.version}` : "None";
+    $("#live-arc").innerHTML = prod?.test_auc != null ? Charts.arc(prod.test_auc, { tick: prod.baseline_test_auc, label: "AUC in testing" }) : "";
+    const refused = models.filter((m) => m.gate_decision === "refused").length;
     $("#history-note").textContent = prod
-      ? `Production is v${prod.version}${prev ? `, previous is v${prev.version}` : ", no previous version to roll back to"}. ${models.length} versions in the registry.`
-      : "No production model yet. Run make train.";
+      ? `The line marks the baseline, ${fmt.num(prod.baseline_test_auc)}. The gate has refused ${refused} of ${models.length} versions.`
+      : "No model is live yet. Run make train.";
+
+    const scored = models.filter((m) => m.test_auc != null).sort((a, b) => a.version - b.version).slice(-12);
+    const base = prod?.baseline_test_auc ?? scored.at(-1)?.baseline_test_auc;
+    if (scored.length) {
+      const all = scored.map((m) => m.test_auc).concat(base ?? []);
+      const lo = Math.floor(Math.min(...all) * 10 - 0.2) / 10, hi = Math.ceil(Math.max(...all) * 10 + 0.2) / 10;
+      const ticks = Array.from({ length: Math.round((hi - lo) * 10) + 1 }, (_, i) => lo + i / 10);
+      $("#version-chart").innerHTML = `<div class="dots-plot">
+        ${ticks.map((t) => `<i class="rule" style="bottom:${at(t, lo, hi)}"><small>${t.toFixed(1)}</small></i>`).join("")}
+        ${base != null ? `<i class="pass" style="top:0;bottom:${at(base, lo, hi)}"></i><i class="rule bar-line" style="bottom:${at(base, lo, hi)}"><small>baseline ${fmt.num(base)}</small></i>` : ""}
+        ${scored.map((m) => `<div class="slot" tabindex="0" data-tip="v${esc(m.version)}: AUC ${fmt.num(m.test_auc)}, ${esc(m.gate_decision || "no gate")}">
+          <i class="node ${m.gate_decision === "promoted" ? "yes" : "no"}" data-anchor style="bottom:${at(m.test_auc, lo, hi)}">${icon(m.gate_decision === "promoted" ? "check" : "cross")}<em>${fmt.num(m.test_auc)}</em></i><small>v${esc(m.version)}</small></div>`).join("")}</div>`;
+    } else $("#version-chart").innerHTML = `<p class="muted">No scored versions yet.</p>`;
+
     $("#timeline").innerHTML = models.map((m) => `
       <div class="version ${esc(m.alias)}">
-        <div><div class="vnum">v${esc(m.version)}</div>${m.alias ? `<span class="pill ${esc(m.alias)}">${esc(m.alias)}</span>` : ""}</div>
+        <i class="node ${m.gate_decision === "promoted" ? "yes" : "no"}">${icon(m.gate_decision === "promoted" ? "check" : "cross")}</i>
+        <div class="vnum">v${esc(m.version)}</div>
         <div>
-          <div class="vmeta">
-            <span>${esc(fmt.time(m.created_at))}</span>
-            <span>trained ${esc(m.train_date_range || "—")}</span>
-            <span>tested ${esc(m.test_date_range || "—")}</span>
-            <span title="${esc(m.data_sha256)}">data ${esc(fmt.short(m.data_sha256))}</span>
-            <span>git ${esc(m.git_commit || "—")}</span>
-          </div>
-          <div class="vreason"><span class="pill ${esc(m.gate_decision || "neutral")}">${esc(m.gate_decision || "no gate")}</span> ${esc(m.gate_reason)}</div>
+          <span class="pill ${m.alias ? esc(m.alias) : esc(m.gate_decision)}">${m.alias === "production" ? "Live now" : esc(m.alias || m.gate_decision || "no gate")}</span>
+          <p class="vreason">${esc(explainGate(m))}</p>
+          <details><summary>${esc(fmt.time(m.created_at))}</summary>
+            <dl class="dl">
+              <dt>Trained on</dt><dd>${esc(range(m.train_date_range))}</dd>
+              <dt>Tested on</dt><dd>${esc(range(m.test_date_range))}</dd>
+              <dt>Gate log</dt><dd>${esc(m.gate_reason || "—")}</dd>
+              <dt>Data fingerprint</dt><dd class="mono">${esc(fmt.short(m.data_sha256))}</dd>
+              <dt>Git commit</dt><dd class="mono">${esc(m.git_commit || "—")}</dd>
+            </dl></details>
         </div>
-        <div class="vauc"><b>${fmt.num(m.test_auc)}</b><br><span class="muted small">baseline ${fmt.num(m.baseline_test_auc)}</span></div>
+        <div class="vauc"><b>${fmt.num(m.test_auc)}</b>${meter(m.test_auc, 0.5, 1, m.baseline_test_auc)}<span class="muted small">baseline ${fmt.num(m.baseline_test_auc)}</span></div>
       </div>`).join("") || `<p class="muted">No versions yet.</p>`;
   }
 
@@ -443,14 +607,94 @@
     } catch (e) { toast(e.message); }
   });
 
-  // ------------------------------------------------------------------ boot
-  checkHealth();
-  setInterval(checkHealth, 30000);
-  showView(currentView());
-  // ?demo=1 scores the pre-filled delivery on load (screenshots, presentations)
-  if (new URLSearchParams(location.search).get("demo") && currentView() === "predict") {
-    form.time.value = "18:00";
-    updateUtcPreview();
-    form.requestSubmit();
+  // ------------------------------------------------------------------ auth
+  const loginView = $("#login");
+  const appShell = $(".shell");
+  let authEnabled = false;
+  // The street behind the sign-in form follows the real time in Karachi; ?hour=22 previews another hour.
+  const hourParam = new URLSearchParams(location.search).get("hour");
+  const karachiHour = hourParam !== null ? Number(hourParam) : new Date(Date.now() + 5 * 3600 * 1000).getUTCHours();
+  loginView.dataset.sky = karachiHour < 6 || karachiHour >= 19 ? "night" : "day";
+
+  function showLogin(message) {
+    appShell.hidden = true;
+    loginView.classList.remove("away");
+    loginView.hidden = false;
+    const err = $("#login-error");
+    err.hidden = !message;
+    err.textContent = message || "";
+    setTimeout(() => $("#login-username").focus(), 50);
   }
+  function showApp(username) {
+    loginView.hidden = true;
+    appShell.hidden = false;
+    $("#sidebar-user").textContent = authEnabled ? `Signed in as ${username}` : "No admin password set";
+    $("#logout-btn").hidden = !authEnabled;
+    start();
+  }
+  $("#login-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = $("#login-btn");
+    btn.disabled = true;
+    btn.classList.add("loading");
+    try {
+      const r = await API.login($("#login-username").value.trim(), $("#login-password").value);
+      API.setToken(r.access_token);
+      $("#login-password").value = "";
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        loginView.classList.add("away"); // the rider sets off
+        await new Promise((done) => setTimeout(done, 520));
+      }
+      showApp(r.username);
+    } catch (e) {
+      showLogin(e.status === 401 ? "Invalid username or password." : e.message);
+    } finally { btn.disabled = false; btn.classList.remove("loading"); }
+  });
+  $("#toggle-password").addEventListener("click", () => {
+    const pw = $("#login-password"), on = pw.type === "password";
+    pw.type = on ? "text" : "password";
+    $("#toggle-password").classList.toggle("on", on);
+    $("#toggle-password").title = on ? "Hide password" : "Show password";
+    pw.focus();
+  });
+  $("#logout-btn").addEventListener("click", () => { API.setToken(null); showLogin(); });
+  API.onUnauthorized(() => showLogin("Your session expired. Please sign in again."));
+
+  let started = false;
+  function start() {
+    if (started) { showView(currentView()); return; }
+    started = true;
+    checkHealth();
+    setInterval(checkHealth, 30000);
+    showView(currentView());
+    document.fonts?.ready.then(() => render(currentView())); // canvas text needs the web font
+    // ?demo=1 scores the pre-filled delivery on load (screenshots, presentations)
+    if (new URLSearchParams(location.search).get("demo") && currentView() === "predict") {
+      form.time.value = "18:00";
+      updateUtcPreview();
+      form.requestSubmit();
+    }
+  }
+
+  // ------------------------------------------------------------------ boot
+  (async () => {
+    try {
+      const s = await API.authStatus();
+      authEnabled = !!s.auth_enabled;
+      const tools = s.tools || {};
+      for (const [key, url] of Object.entries(tools)) {
+        const el = $(`#tool-${key}`);
+        if (el) { el.href = url; el.hidden = false; }
+      }
+      $("#nav-tools").hidden = Object.keys(tools).length === 0;
+      $("#login-username").value = s.username || "admin";
+    } catch (_) {
+      authEnabled = false;
+    }
+    if (!authEnabled) { showApp("anonymous"); return; }
+    if (API.token) {
+      try { const me = await API.me(); showApp(me.username); return; } catch (_) { API.setToken(null); }
+    }
+    showLogin();
+  })();
 })();

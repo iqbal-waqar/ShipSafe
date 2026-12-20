@@ -60,6 +60,15 @@ class SplitSettings:
 
 
 @dataclass(frozen=True)
+class RetrainingSettings:
+    min_new_deliveries: int
+    test_days: int
+    min_test_rows: int
+    valid_days: int
+    min_valid_rows: int
+
+
+@dataclass(frozen=True)
 class ModelSettings:
     max_iter: int
     learning_rate: float
@@ -96,6 +105,9 @@ class MonitoringSettings:
     live_auc_drop_alert: float
     low_band_late_rate_alert: float
     unknown_driver_share_alert: float
+    window_days: int
+    min_window_rows: int
+    min_store_rows: int
 
 
 @dataclass(frozen=True)
@@ -106,11 +118,11 @@ class Settings:
     mlflow: MLflowSettings
     features: FeatureSettings
     split: SplitSettings
+    retraining: RetrainingSettings
     model: ModelSettings
     promotion: PromotionSettings
     serving: ServingSettings
     monitoring: MonitoringSettings
-    raw: dict = field(repr=False, default_factory=dict)
 
 
 def _abs(p: str) -> Path:
@@ -143,11 +155,11 @@ def load_settings(path: Path = CONFIG_PATH) -> Settings:
         mlflow=MLflowSettings(**{**raw["mlflow"], "tracking_uri": tracking_uri}),
         features=FeatureSettings(**raw["features"]),
         split=SplitSettings(**{k: pd.Timestamp(v) for k, v in raw["split"].items()}),
+        retraining=RetrainingSettings(**raw["retraining"]),
         model=ModelSettings(**raw["model"]),
         promotion=PromotionSettings(**raw["promotion"]),
         serving=ServingSettings(**raw["serving"]),
         monitoring=MonitoringSettings(**raw["monitoring"]),
-        raw=raw,
     )
 
 

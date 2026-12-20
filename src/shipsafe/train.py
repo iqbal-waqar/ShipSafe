@@ -1,6 +1,7 @@
 """Train the late-delivery model, log full provenance to MLflow, register it and run the gate.
 
 python -m shipsafe.train                      # train + gate
+python -m shipsafe.train --new-data           # also learn from finished deliveries in the store
 python -m shipsafe.train --no-promote         # train only
 python -m shipsafe.train --features hour,raining   # deliberately weak model (gate demo)
 """
@@ -8,6 +9,7 @@ python -m shipsafe.train --features hour,raining   # deliberately weak model (ga
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import tempfile
 from dataclasses import dataclass
@@ -26,6 +28,7 @@ from sklearn.pipeline import Pipeline
 
 from shipsafe import __version__
 from shipsafe.config import settings
+from shipsafe.dataset import COLUMNS, training_data
 from shipsafe.evaluate import (
     band_table,
     baseline_model,
@@ -44,7 +47,8 @@ from shipsafe.features import (
 )
 from shipsafe.model import LateDeliveryModel, example_request, save_bundle
 from shipsafe.promote import GateDecision, gate
-from shipsafe.split import TimeSplit, time_split
+from shipsafe.split import rolling_cutoffs, time_split
+from shipsafe.store import PredictionStore
 from shipsafe.tracking import file_sha256, git_commit, setup_mlflow
 from shipsafe.validation import validate_deliveries
 
@@ -66,6 +70,7 @@ class TrainingResult:
     decision: GateDecision | None
     date_ranges: dict
     data_sha256: str
+    new_rows: int = 0
 
     def summary(self) -> str:
         lines = [
@@ -96,26 +101,34 @@ def _estimator(feature_subset: list[str] | None, overrides: dict | None):
     return Pipeline([("select", select), ("hgb", hgb)])
 
 
-def load_and_split(data_path: Path) -> tuple[pd.DataFrame, TimeSplit]:
-    df = pd.read_csv(data_path, dtype={"driver_id": str, "delivery_id": str})
-    df = validate_deliveries(df)
-    df = add_pickup_local(df)
-    return df, time_split(df)
-
-
 def run_training(
     data_path: Path | None = None,
     promote: bool = True,
     feature_subset: list[str] | None = None,
     model_overrides: dict | None = None,
     run_name: str | None = None,
+    new_data: bool = False,
+    store: PredictionStore | None = None,
 ) -> TrainingResult:
     data_path = Path(data_path or settings.paths.raw_data)
     setup_mlflow()
 
     # 1. data ------------------------------------------------------------------------
-    df, split = load_and_split(data_path)
-    data_hash = file_sha256(data_path)
+    df = pd.read_csv(data_path, dtype={"driver_id": str, "delivery_id": str})
+    data_hash, new_rows = file_sha256(data_path), 0
+    cutoffs = (settings.split.train_end, settings.split.valid_end, settings.split.test_end)
+    if new_data:
+        df, new_rows, available = training_data(df, store)
+        print(
+            f"new finished deliveries: {available} available, {new_rows} used "
+            f"(minimum {settings.retraining.min_new_deliveries})"
+        )
+    df = validate_deliveries(df)
+    if new_rows:
+        data_hash = hashlib.sha256(df[COLUMNS].to_csv(index=False).encode()).hexdigest()
+        cutoffs = rolling_cutoffs(df)
+    df = add_pickup_local(df)
+    split = time_split(df, *cutoffs)
     ranges = split.date_ranges()
 
     # 2. features: one pipeline, point-in-time, prior fixed from the training window --------
@@ -151,6 +164,7 @@ def run_training(
             else str(data_path)
         ),
         "data_sha256": data_hash,
+        "new_rows": new_rows,
         "rows": {"total": len(df), "train": len(X_tr), "valid": len(X_va), "test": len(X_te)},
         "date_ranges": ranges,
         "features": FEATURES,
@@ -175,9 +189,9 @@ def run_training(
                 **{f"model.{k}": v for k, v in metadata["model_params"].items()},
                 "features": ",".join(metadata["estimator_features"]),
                 "smoothing_k": history.smoothing_k,
-                "split.train_end": settings.split.train_end.date(),
-                "split.valid_end": settings.split.valid_end.date(),
-                "split.test_end": settings.split.test_end.date(),
+                "split.train_end": cutoffs[0].date(),
+                "split.valid_end": cutoffs[1].date(),
+                "split.test_end": cutoffs[2].date(),
                 "rows.train": len(X_tr),
                 "rows.valid": len(X_va),
                 "rows.test": len(X_te),
@@ -188,6 +202,7 @@ def run_training(
                 "data.path": metadata["data_path"],
                 "data.sha256": data_hash,
                 "data.rows": len(df),
+                "data.new_rows": new_rows,
                 "train.date_range": ranges["train"],
                 "valid.date_range": ranges["valid"],
                 "test.date_range": ranges["test"],
@@ -213,7 +228,7 @@ def run_training(
             }
         )
 
-        plots = save_evaluation_plots(y_te, p_te, tmp / "plots", title="(test, October)")
+        plots = save_evaluation_plots(y_te, p_te, tmp / "plots", title=f"(test, {ranges['test']})")
         plots.append(save_feature_importance(estimator, X_te, y_te, tmp / "plots"))
         for p in plots:
             mlflow.log_artifact(str(p), artifact_path="evaluation")
@@ -234,7 +249,12 @@ def run_training(
         X_tr.describe().T.to_csv(tmp / "training_feature_profile.csv")
         mlflow.log_artifact(str(tmp / "training_feature_profile.csv"), artifact_path="evaluation")
 
-        bundle = save_bundle(tmp / "bundle", estimator, history, metadata)
+        if new_rows:  # the original file is in git; a merged one exists only here, so keep a copy
+            df[COLUMNS].to_csv(tmp / "deliveries.csv", index=False)
+            mlflow.log_artifact(str(tmp / "deliveries.csv"), artifact_path="data")
+
+        test_window = df.loc[split.test.index, COLUMNS]
+        bundle = save_bundle(tmp / "bundle", estimator, history, metadata, test_window)
         example = example_request()
         signature = infer_signature(example, np.array([0.21]))
         info = mlflow.pyfunc.log_model(
@@ -251,6 +271,7 @@ def run_training(
         client = MlflowClient()
         for k, v in {
             "data.sha256": data_hash,
+            "data.new_rows": new_rows,
             "train.date_range": ranges["train"],
             "test.date_range": ranges["test"],
             "test_auc": f"{metrics['auc']:.4f}",
@@ -278,7 +299,14 @@ def run_training(
             mlflow.set_tag("gate.decision", "skipped")
 
         result = TrainingResult(
-            run.info.run_id, version, metrics, baseline_metrics, decision, ranges, data_hash
+            run.info.run_id,
+            version,
+            metrics,
+            baseline_metrics,
+            decision,
+            ranges,
+            data_hash,
+            new_rows,
         )
     print(result.summary())
     return result
@@ -289,6 +317,11 @@ def main(argv: list[str] | None = None) -> TrainingResult:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--data", type=Path, default=None, help="deliveries CSV (default: config)")
+    ap.add_argument(
+        "--new-data",
+        action="store_true",
+        help="add finished deliveries from the prediction store (what the weekly run does)",
+    )
     ap.add_argument("--no-promote", action="store_true", help="train and log only; skip the gate")
     ap.add_argument(
         "--features",
@@ -317,6 +350,7 @@ def main(argv: list[str] | None = None) -> TrainingResult:
         feature_subset=subset,
         model_overrides=overrides,
         run_name=args.run_name,
+        new_data=args.new_data,
     )
 
 

@@ -14,6 +14,7 @@ import os
 import httpx
 import pandas as pd
 
+from shipsafe.auth import service_headers
 from shipsafe.config import settings
 
 
@@ -24,15 +25,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch", type=int, default=200)
     args = ap.parse_args(argv)
 
-    headers = (
-        {"X-API-Key": os.environ["SHIPSAFE_API_KEY"]} if os.environ.get("SHIPSAFE_API_KEY") else {}
-    )
     df = pd.read_csv(settings.paths.live_data, dtype={"driver_id": str, "delivery_id": str})
     if args.limit:
         df = df.head(args.limit)
 
     sent = 0
-    with httpx.Client(base_url=args.api, headers=headers, timeout=60) as client:
+    with httpx.Client(base_url=args.api, headers=service_headers(), timeout=60) as client:
         for start in range(0, len(df), args.batch):
             chunk = df.iloc[start : start + args.batch]
             deliveries = chunk.drop(columns=["late"]).to_dict("records")

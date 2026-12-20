@@ -374,14 +374,13 @@ ShipSafe/
     split.py         time-based split          monitor.py   drift, live AUC, alerts
     evaluate.py      metrics, CI, plots        train.py     train, log, register, gate
     model.py         MLflow pyfunc wrapper
-  api/main.py                    FastAPI service
+  backend/                       FastAPI service: routes, schemas, interactors, services, database
   frontend/html css js           web UI served by the API at /
   pipelines/training_flow.py     Prefect flow
   scripts/  check_live.py  diagnose.py  replay_live.py  rollback.py
   tests/    test_features.py  test_split_and_validation.py
             test_training_and_promotion.py  test_api.py  test_monitoring.py
   docs/     diagnosis.md  architecture.md  model_card.md  diagnosis_numbers.md
-  legacy/   the original exercise code, kept for the before/after
   .github/workflows/ci.yml   Dockerfile   docker-compose.yml   Makefile
   pyproject.toml   requirements.txt   .env.example
 """),

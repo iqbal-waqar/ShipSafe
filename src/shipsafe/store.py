@@ -192,6 +192,15 @@ class PredictionStore:
                 )
             )
 
+    def delete_predictions(self, request_id: str | None = None) -> int:
+        """Delete one prediction, or all of them when no id is given. Returns the number removed.
+        Outcomes and notifications are kept: they record what really happened."""
+        stmt = predictions.delete()
+        if request_id is not None:
+            stmt = stmt.where(predictions.c.request_id == request_id)
+        with self.engine.begin() as conn:
+            return conn.execute(stmt).rowcount
+
     # -- reads ----------------------------------------------------------------------------
     def _frame(self, stmt) -> pd.DataFrame:
         with self.engine.connect() as conn:
@@ -221,6 +230,15 @@ class PredictionStore:
         stmt = (
             sa.select(predictions, outcomes.c.late, outcomes.c.recorded_at)
             .join(outcomes, predictions.c.delivery_id == outcomes.c.delivery_id)
+            .order_by(predictions.c.predicted_at)
+        )
+        return self._frame(stmt)
+
+    def predictions_and_results(self) -> pd.DataFrame:
+        """Every prediction, with ``late`` empty where the result has not been recorded."""
+        stmt = (
+            sa.select(predictions, outcomes.c.late)
+            .outerjoin(outcomes, predictions.c.delivery_id == outcomes.c.delivery_id)
             .order_by(predictions.c.predicted_at)
         )
         return self._frame(stmt)
