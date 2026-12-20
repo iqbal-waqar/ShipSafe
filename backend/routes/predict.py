@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
+from pydantic import AwareDatetime
 
 from backend.auth import PROTECTED
 from backend.interactors import predict as use_case
+from backend.interactors import weather as weather_use_case
 from backend.schemas import BatchRequest, DeliveryRequest, OutcomeBatch, OutcomeRequest, Prediction
 
 router = APIRouter(tags=["predict"], dependencies=PROTECTED)
@@ -29,6 +31,12 @@ def predict_by_hour(req: DeliveryRequest):
 def explain(req: DeliveryRequest):
     """How much each detail raised or lowered this delivery's chance (SHAP values). Not logged."""
     return use_case.explain(req)
+
+
+@router.get("/weather")
+def weather(time: AwareDatetime):
+    """Live or forecast weather in the pickup hour, to fill in the rain switch."""
+    return weather_use_case.at_pickup(time)
 
 
 @router.post("/outcome")

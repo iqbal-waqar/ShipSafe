@@ -176,6 +176,29 @@
 
   // ------------------------------------------------------------------ predict
   const form = $("#predict-form");
+  // Live weather sets the rain switch. If the user sets it differently, their choice stays.
+  let weather = null, rainByHand = false, weatherFor = null;
+  const askWeather = debounce(async () => {
+    const utc = toUtc(), hour = utc?.slice(0, 13);
+    if (!utc || appShell.hidden || hour === weatherFor) return;
+    weatherFor = hour;
+    const w = await API.weather(utc).catch(() => null);
+    if (hour !== weatherFor) return; // the pickup time changed while waiting
+    weather = w?.available ? w : null;
+    if (!weather) weatherFor = null; // ask again on the next change
+    if (weather && form.raining.checked === weather.raining) rainByHand = false; // they agree again
+    if (weather && !rainByHand) form.raining.checked = weather.raining;
+    showWeather();
+  }, 250);
+  function showWeather() {
+    const live = weather && `${Math.round(weather.temperature_c)} °C and ${weather.raining ? "raining" : "dry"} in Karachi then (Open-Meteo)`;
+    $("#weather-note").textContent = !weather ? "No live weather for this time, set it yourself" : rainByHand ? `Set by you. Live weather: ${live}` : live;
+  }
+  form.raining.addEventListener("change", () => {
+    rainByHand = !!weather && form.raining.checked !== weather.raining;
+    if (weather) showWeather();
+  });
+
   (function initForm() {
     const now = new Date(Date.now() + 5 * 3600 * 1000); // Karachi = UTC+5, no DST
     form.date.value = now.toISOString().slice(0, 10);
@@ -193,6 +216,7 @@
   function updateUtcPreview() {
     const utc = toUtc();
     $("#predict-utc").textContent = utc ? `sent as ${utc}` : "";
+    askWeather();
   }
 
   form.addEventListener("submit", async (ev) => {
@@ -854,6 +878,7 @@
     started = true;
     checkHealth();
     setInterval(checkHealth, 30000);
+    askWeather();
     showView(currentView());
     document.fonts?.ready.then(() => render(currentView())); // canvas text needs the web font
     // ?demo=1 scores the pre-filled delivery on load (screenshots, presentations)

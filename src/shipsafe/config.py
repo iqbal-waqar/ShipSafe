@@ -47,6 +47,15 @@ class MLflowSettings:
 
 
 @dataclass(frozen=True)
+class WeatherSettings:
+    latitude: float
+    longitude: float
+    rain_mm: float
+    past_days: int
+    forecast_days: int
+
+
+@dataclass(frozen=True)
 class FeatureSettings:
     columns: list[str]
     driver_rate_smoothing_k: int
@@ -129,6 +138,7 @@ class Settings:
     promotion: PromotionSettings
     serving: ServingSettings
     monitoring: MonitoringSettings
+    weather: WeatherSettings
 
 
 def _abs(p: str) -> Path:
@@ -166,6 +176,7 @@ def load_settings(path: Path = CONFIG_PATH) -> Settings:
         promotion=PromotionSettings(**raw["promotion"]),
         serving=ServingSettings(**raw["serving"]),
         monitoring=MonitoringSettings(**raw["monitoring"]),
+        weather=WeatherSettings(**raw["weather"]),
     )
 
 

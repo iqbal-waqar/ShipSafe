@@ -57,6 +57,13 @@ serving:
     medium: 0.35                          # p_late <  0.35  -> medium, else high
   max_batch_size: 1000
 
+weather:                                  # fills the rain switch on the Predict page
+  latitude: 24.86                         # Karachi
+  longitude: 67.01
+  rain_mm: 0.1                            # this much in the pickup hour counts as raining
+  past_days: 7
+  forecast_days: 16
+
 monitoring:
   psi_warn: 0.10
   psi_alert: 0.25
