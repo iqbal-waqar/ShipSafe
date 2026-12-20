@@ -214,6 +214,7 @@
       const res = await API.predict(payload);
       state.last = res;
       showResult(res, payload);
+      renderWhy(payload, res);
       renderHours(payload, res);
       state.summary = await API.summary().catch(() => state.summary);
       renderRecent();
@@ -309,6 +310,35 @@
     $("#feature-table").innerHTML = rows.map(([ic, k, v, note]) =>
       `<dt>${icon(ic)}${esc(k)}</dt><dd><b>${esc(v)}</b>${note ? ` <span class="muted small">${esc(note)}</span>` : ""}</dd>`).join("");
     $("#result-meta").textContent = `Model v${res.model_version}, request ${res.request_id.slice(0, 8)}`;
+  }
+
+  // Why this percentage: a waterfall from the average delivery to this one.
+  async function renderWhy(payload, res) {
+    const why = await API.explain(payload).catch(() => null);
+    if (state.last !== res) return; // a newer score replaced this one
+    $("#why-box").hidden = !why;
+    $("#saw-box").hidden = !!why; // the waterfall names the same details
+    if (!why) return;
+    const f = res.features, start = Math.round(why.average * 100), end = Math.round(res.p_late * 100);
+    // Whole percentages that still add up: the largest remainders get the leftover points.
+    const parts = why.reasons.map((r) => ({ ...r, shown: Math.floor(r.effect * 100) }));
+    const left = end - start - parts.reduce((sum, r) => sum + r.shown, 0);
+    [...parts].sort((a, b) => (b.effect * 100 - b.shown) - (a.effect * 100 - a.shown)).slice(0, Math.max(0, left)).forEach((r) => { r.shown += 1; });
+    const label = {
+      hour: ["hour", `Pickup at ${String(f.hour).padStart(2, "0")}:00`],
+      distance_km: ["distance", `${f.distance_km} km to travel`],
+      parcel_weight_kg: ["weight", `${f.parcel_weight_kg} kg parcel`],
+      raining: ["rain", f.raining ? "Raining" : "No rain"],
+      driver: ["driver", f.driver_deliveries ? `Driver late ${fmt.pct(f.driver_late_rate, 0)} of the time` : "New driver"],
+    };
+    let sum = why.average;
+    const steps = parts.map((r) => { const from = sum; sum += r.effect; return { ...r, from, to: sum }; });
+    const hi = Math.max(why.average, res.p_late, ...steps.map((s) => s.to)) * 1.04;
+    const bar = (a, b, cls) => `<span class="why-track"><i class="${cls}" style="left:${at(Math.min(a, b), 0, hi)};width:${at(Math.abs(b - a), 0, hi)}"></i></span>`;
+    $("#why-title").textContent = `Why ${end}%?`;
+    $("#why").innerHTML = `<div class="why-end"><span>Average delivery</span>${bar(0, why.average, "base")}<b>${start}%</b></div>`
+      + steps.map((s) => `<div><span>${icon(label[s.reason][0])}${esc(label[s.reason][1])}</span>${bar(s.from, s.to, s.effect >= 0 ? "up" : "down")}<b class="${s.shown > 0 ? "up" : s.shown < 0 ? "down" : ""}">${s.shown > 0 ? "+" : s.shown < 0 ? "\u2212" : ""}${Math.abs(s.shown)}%</b></div>`).join("")
+      + `<div class="why-end"><span>This delivery</span>${bar(0, res.p_late, "base")}<b>${end}%</b></div>`;
   }
 
   // The same delivery scored at all 24 hours. A preview on the server: nothing is logged.

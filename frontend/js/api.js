@@ -76,6 +76,7 @@ const API = (() => {
     modelInfo: () => request("/model-info"),
     predict: (payload) => request("/predict", { method: "POST", body: payload }),
     predictByHour: (payload) => request("/predict/by-hour", { method: "POST", body: payload }),
+    explain: (payload) => request("/predict/explain", { method: "POST", body: payload }),
     recordResult: (deliveryId, late) => request("/outcome", { method: "POST", body: { delivery_id: deliveryId, late } }),
     removePrediction: (id) => request(`/predictions/${encodeURIComponent(id)}`, { method: "DELETE" }),
     removeAllPredictions: () => request("/predictions", { method: "DELETE" }),

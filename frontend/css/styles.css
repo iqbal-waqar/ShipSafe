@@ -646,6 +646,27 @@ input:user-invalid { border-color: var(--high); }
 /* ------------------------------------------------------------------ toast */
 .toast { position: fixed; bottom: 1.25rem; left: 50%; z-index: 40; max-width: 90vw; padding: .8rem 1.2rem; border-radius: 999px; background: var(--ink); color: var(--on-ink); font-weight: 550; transform: translateX(-50%); }
 
+/* ------------------------------------------------------------------ why this percentage */
+.why-box { margin-bottom: 1rem; }
+.why { display: grid; margin: .6rem 0 .8rem; }
+.why > div { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) 3rem; align-items: center; gap: .9rem; min-height: 38px; font-size: .9375rem; }
+.why > div > span:first-child { line-height: 1.3; }
+.why .ico { margin-right: .5rem; color: var(--primary); }
+.why b { text-align: right; font-weight: 650; }
+.why b.up { color: var(--high); } .why b.down { color: var(--low); }
+.why-end { font-weight: 650; }
+.why-end:first-child { border-bottom: 1px solid var(--border); }
+.why-end:last-child { border-top: 1px solid var(--border); }
+.why-track { position: relative; height: 16px; }
+.why-track i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 4px; }
+.why-track .base { background: var(--border-strong); }
+.why-track .up { background: var(--high-mark); }
+.why-track .down { background: var(--low-mark); }
+@media (max-width: 560px) {
+  .why > div { grid-template-columns: minmax(0, 1fr) 3rem; gap: .3rem .75rem; padding: .5rem 0; }
+  .why-track { grid-row: 2; grid-column: 1 / -1; height: 12px; }
+}
+
 /* ------------------------------------------------------------------ pipeline */
 .nav a svg.ico { vertical-align: 0; }
 .loop-card { padding: 1.75rem; margin-bottom: 1rem; }

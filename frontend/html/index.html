@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="../img/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../css/styles.css?v=33">
+  <link rel="stylesheet" href="../css/styles.css?v=34">
 </head>
 <body>
   <!-- icons, used as <svg class="ico"><use href="#i-name"/></svg> -->
@@ -257,8 +257,15 @@
                 <div class="hours" id="hours"></div>
                 <p class="muted small" id="hours-note"></p>
               </div>
-              <div class="feature-head"><span>What the model saw</span></div>
-              <dl class="dl" id="feature-table"></dl>
+              <div class="why-box" id="why-box" hidden>
+                <div class="feature-head"><span id="why-title"></span></div>
+                <div class="why" id="why"></div>
+                <p class="muted small">Red raised the chance, green lowered it. These are SHAP values: they explain the model, not the cause of a delay.</p>
+              </div>
+              <div id="saw-box">
+                <div class="feature-head"><span>What the model saw</span></div>
+                <dl class="dl" id="feature-table"></dl>
+              </div>
               <p class="muted small mono" id="result-meta"></p>
 
               <div class="notify" id="notify">
@@ -437,8 +444,8 @@
 <div class="scrim" id="scrim"></div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="../js/api.js?v=33"></script>
-<script src="../js/charts.js?v=33"></script>
-<script src="../js/app.js?v=33"></script>
+<script src="../js/api.js?v=34"></script>
+<script src="../js/charts.js?v=34"></script>
+<script src="../js/app.js?v=34"></script>
 </body>
 </html>

@@ -7,6 +7,7 @@ import logging
 import time
 import uuid
 from datetime import UTC, datetime
+from functools import lru_cache
 
 import pandas as pd
 from fastapi import HTTPException, status
@@ -16,7 +17,9 @@ from backend.schemas import DeliveryRequest, Prediction
 from backend.services import registry
 from shipsafe.config import settings
 from shipsafe.evaluate import risk_band
+from shipsafe.explain import shapley_values
 from shipsafe.features import RAW_REQUEST_COLUMNS
+from shipsafe.monitor import scored_test_window
 
 log = logging.getLogger("shipsafe.api")
 
@@ -111,6 +114,32 @@ def by_hour(row: DeliveryRequest) -> list[dict]:
         {"hour": p.features["hour"], "p_late": p.p_late, "risk_band": p.risk_band}
         for p in model_state.score(rows)
     ]
+
+
+@lru_cache(maxsize=2)
+def _typical_deliveries(version: str) -> pd.DataFrame:
+    """What "average" means in an explanation: a fixed sample of the model's test window."""
+    X, _, _ = scored_test_window(model_state.model)
+    return X.sample(min(300, len(X)), random_state=0)
+
+
+def explain(row: DeliveryRequest) -> dict:
+    """Why this delivery got its percentage, biggest reason first. Nothing is stored."""
+    pred = model_state.score([row])[0]
+    average, effects = shapley_values(
+        model_state.model.unwrap_python_model().estimator,
+        pd.DataFrame([pred.features]),
+        _typical_deliveries(model_state.version),
+    )
+    return {
+        "average": average,
+        "p_late": pred.p_late,
+        "model_version": pred.model_version,
+        "reasons": [
+            {"reason": name, "effect": effect}
+            for name, effect in sorted(effects.items(), key=lambda kv: -abs(kv[1]))
+        ],
+    }
 
 
 def record_outcomes(rows: list[dict]) -> int:

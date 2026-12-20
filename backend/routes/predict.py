@@ -25,6 +25,12 @@ def predict_by_hour(req: DeliveryRequest):
     return use_case.by_hour(req)
 
 
+@router.post("/predict/explain")
+def explain(req: DeliveryRequest):
+    """How much each detail raised or lowered this delivery's chance (SHAP values). Not logged."""
+    return use_case.explain(req)
+
+
 @router.post("/outcome")
 def outcome(body: OutcomeRequest | OutcomeBatch):
     rows = body.outcomes if isinstance(body, OutcomeBatch) else [body]
