@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="../img/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../css/styles.css?v=30">
+  <link rel="stylesheet" href="../css/styles.css?v=33">
 </head>
 <body>
   <!-- icons, used as <svg class="ico"><use href="#i-name"/></svg> -->
@@ -23,6 +23,18 @@
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M4 7l15 10M19 10v7h-7"/></symbol>
     <symbol id="i-flat" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 5.800v5.700c0 4.400 2.900 7.900 7 9.500 4.100-1.600 7-5.100 7-9.500V5.800Z"/><path d="m8.800 12 2.300 2.300 4.200-4.600"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3.500 8.500 4.500-8.500 4.500L3.500 8ZM3.500 12l8.500 4.500 8.500-4.500M3.500 16l8.500 4.500 8.500-4.500"/></symbol>
+    <symbol id="i-train" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-gate" viewBox="0 0 24 24"><path d="M4 21V5M20 21V5M4 9h16M4 14h16M9 9v5M15 9v5"/></symbol>
+    <symbol id="i-live" viewBox="0 0 24 24"><rect x="3.500" y="4" width="17" height="6.500" rx="2"/><rect x="3.500" y="13.500" width="17" height="6.500" rx="2"/><path d="M7 7.250h.01M7 16.750h.01M11 7.250h6M11 16.750h6"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="i-result" viewBox="0 0 24 24"><rect x="5" y="4.500" width="14" height="16" rx="2.500"/><path d="M9 4.500V3h6v1.500M8.800 13l2.300 2.300 4.200-4.600"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.300 4.900M4 12a8 8 0 0 1 14.300-4.900M18.500 3v4.300h-4.300M5.500 21v-4.300h4.300"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H8"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.500 4.500l-3 15"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.500 6v12M15.500 6v12"/></symbol>
     <symbol id="i-cross" viewBox="0 0 24 24"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></symbol>
   </svg>
 <!-- ================================================================ LOGIN -->
@@ -98,6 +110,10 @@
       <a href="#history" data-view="history" title="Model history">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
         <span>Model history</span>
+      </a>
+      <a href="#pipeline" data-view="pipeline" title="MLOps pipeline">
+        <svg class="ico"><use href="#i-repeat"/></svg>
+        <span>MLOps pipeline</span>
       </a>
       <div class="nav-tools" id="nav-tools" hidden>
         <a id="tool-docs" target="_blank" rel="noopener" class="ext" title="API docs" hidden>
@@ -395,16 +411,34 @@
         </div>
       </section>
 
+      <!-- =========================================================== PIPELINE -->
+      <section class="view" id="view-pipeline" hidden>
+        <div class="hero loop-card">
+          <div class="loop" id="loop">
+            <svg class="track-svg" id="track" aria-hidden="true"><path class="tarmac"/><path class="lane"/><path class="done"/></svg>
+            <div class="cargo" id="cargo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 3.200 27 9.500v13L16 28.800 5 22.500v-13Z"/><path class="tick" d="m9.600 14.600 6 5.400 8.200-9.600"/></svg></div>
+            <div class="hub">
+              <div class="hub-model"><span><i class="state" id="hub-state"></i><span id="hub-label">Loading</span></span><b id="hub-version">—</b></div>
+              <div class="hub-side"><p id="hub-text"></p><button type="button" class="btn primary" id="tour-btn"></button></div>
+            </div>
+          </div>
+        </div>
+        <div class="card stop" id="stop" aria-live="polite"></div>
+        <div class="card">
+          <h2>What keeps the cycle safe</h2>
+          <div class="guards" id="guards"></div>
+        </div>
+      </section>
+
     </main>
-    <footer class="footer">Connected to <span id="footer-api">the API</span></footer>
   </div>
 </div>
 
 <div class="scrim" id="scrim"></div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="../js/api.js?v=30"></script>
-<script src="../js/charts.js?v=30"></script>
-<script src="../js/app.js?v=30"></script>
+<script src="../js/api.js?v=33"></script>
+<script src="../js/charts.js?v=33"></script>
+<script src="../js/app.js?v=33"></script>
 </body>
 </html>

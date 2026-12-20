@@ -142,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("prefect is not installed: pip install 'shipsafe[orchestration]'")
         training_flow.serve(
             name="weekly-retrain",
-            schedule=Cron("0 2 * * 1", timezone=settings.timezone),
+            schedule=Cron(settings.retraining.cron, timezone=settings.timezone),
             parameters={"promote": True},
         )
         return 0

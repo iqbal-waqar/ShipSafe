@@ -28,6 +28,8 @@ split:
   test_end: "2026-11-01"                  # test:  valid_end <= pickup < test_end
 
 retraining:                               # the weekly run, once new results have come in
+  run_weekday: 1                          # 1 = Monday ... 7 = Sunday
+  run_hour: 2                             # 02:00 in project.timezone
   min_new_deliveries: 500                 # fewer than this: retrain on the original file only
   test_days: 31                           # test on the newest month...
   min_test_rows: 1000                     # ...going further back if that month is too quiet

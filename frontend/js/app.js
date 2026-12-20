@@ -13,7 +13,7 @@
   };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const state = { info: null, summary: null, monitoring: null, models: null, diagnosis: null, evaluation: null, last: null, allRecent: false };
+  const state = { info: null, summary: null, monitoring: null, models: null, diagnosis: null, evaluation: null, pipeline: null, last: null, allRecent: false };
 
   // Plain names for the model's inputs. unit formats an average for the drift table.
   const FEATURES = {
@@ -64,7 +64,7 @@
   }
 
   // ------------------------------------------------------------------ routing
-  const VIEWS = ["predict", "performance", "monitoring", "history"];
+  const VIEWS = ["predict", "performance", "monitoring", "history", "pipeline"];
   function currentView() {
     const v = location.hash.replace("#", "");
     return VIEWS.includes(v) ? v : "predict";
@@ -74,8 +74,10 @@
     performance: "Model performance",
     monitoring: "Monitoring",
     history: "Model history",
+    pipeline: "MLOps pipeline",
   };
   function showView(v) {
+    if (v !== "pipeline") endTour();
     VIEWS.forEach((name) => { $(`#view-${name}`).hidden = name !== v; });
     $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
     $("#page-title").textContent = PAGES[v];
@@ -122,7 +124,6 @@
       $(".status-text", el).textContent = e.status === 503 ? "API up · no model" : "API unreachable";
       $("#sidebar-model").textContent = API.base;
     }
-    $("#footer-api").textContent = API.base;
     if (!state.info) {
       state.info = await API.modelInfo().catch(() => null);
       if (state.info) $("#chip-auc").textContent = `AUC ${fmt.num(state.info.test_auc)}`;
@@ -145,6 +146,8 @@
         [state.monitoring, state.summary] = await Promise.all([API.monitoring().catch((e) => ({ error: e.message })), API.summary().catch(() => null)]);
       } else if (view === "history") {
         state.models = await API.models();
+      } else if (view === "pipeline") {
+        state.pipeline = await API.pipeline();
       }
     } catch (e) {
       toast(e.message);
@@ -167,6 +170,7 @@
     if (view === "performance") renderPerformance();
     if (view === "monitoring") renderMonitoring();
     if (view === "history") renderHistory();
+    if (view === "pipeline") renderPipeline();
     if (state.last && view === "predict") Charts.gauge($("#gauge"), state.last.p_late, state.last.risk_band);
   }
 
@@ -605,6 +609,160 @@
       await checkHealth();
       load("history");
     } catch (e) { toast(e.message); }
+  });
+
+  // ------------------------------------------------------------------ pipeline
+  /* The MLOps cycle as a road with eight stops. Each stop has a live fact, what happens there,
+     the details behind the fact, and the tool that does it. Nothing is hard-coded as "passed". */
+  const when = (iso) => new Date(iso).toLocaleString("en", { timeZone: "Asia/Karachi", weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  const aboutLive = (p) => !!p.monitoring && p.monitoring.model_version === p.live?.version; // a report can be older than the live model
+  const STOPS = [
+    { id: "data", icon: "shield", name: "Check data", tool: "Pandera",
+      what: "Every row is checked before training: the right columns, real driver IDs, sensible distances and weights. Bad data stops the run.",
+      fact: (p) => p.data.passed ? `${count(p.data.rows)} rows passed` : "Data was rejected", mark: (p) => p.data.passed ? "ok" : "alert",
+      rows: (p) => [["Deliveries checked", count(p.data.rows)], ["Columns with rules", p.data.columns], ["Drivers", count(p.data.drivers)], ["Period", `${monthDay(p.data.first_day)} to ${monthDay(p.data.last_day)}`]] },
+    { id: "features", icon: "layers", name: "Build features", tool: "Pandas",
+      what: "Raw deliveries become the inputs the model reads. Training and live predictions run the same code, so the model never sees two different versions of the truth.",
+      fact: (p) => `${p.features.length} inputs`, mark: () => "",
+      chips: (p) => p.features },
+    { id: "train", icon: "train", name: "Train", tool: "scikit-learn and MLflow",
+      what: "A gradient boosting model learns from older deliveries and is tested on newer ones. MLflow keeps the settings, scores and files of every run.",
+      fact: (p) => `${p.training.versions} version${p.training.versions === 1 ? "" : "s"} so far`, mark: () => "",
+      rows: (p) => p.training.latest && [["Newest version", `v${p.training.latest.version}`], ["Trained", fmt.time(p.training.latest.created_at)], ["Learned from", range(p.training.latest.train_date_range)], ["Tested on", range(p.training.latest.test_date_range)], ["AUC in testing", fmt.num(p.training.latest.test_auc)]] },
+    { id: "gate", icon: "gate", name: "Pass the gate", tool: "MLflow registry", page: "history",
+      what: "A new model goes live only if it beats both a simple baseline and the model already serving. Otherwise it is refused and nothing changes for customers.",
+      fact: (p) => `${p.gate.promoted} let in, ${p.gate.refused} refused`, mark: () => "",
+      rows: (p) => p.gate.latest && [["Last decision", `v${p.gate.latest.version} ${p.gate.latest.gate_decision}`], ["Why", explainGate(p.gate.latest)], ["AUC it must add", `at least ${p.gate.min_gain}`]] },
+    { id: "serve", icon: "live", name: "Go live", tool: "FastAPI and Docker", page: "predict",
+      what: "The approved model answers requests from the website and the dispatch app. Every prediction is saved so it can be checked later.",
+      fact: (p) => p.live ? `v${p.live.version} is serving` : "No live model", mark: (p) => p.live?.loaded ? "ok" : "alert",
+      rows: (p) => p.live && [["Live version", `v${p.live.version}`], ["AUC in testing", fmt.num(p.live.test_auc)], ["Predictions saved", count(p.predictions)]] },
+    { id: "monitor", icon: "pulse", name: "Monitor", tool: "Our drift and accuracy checks", page: "monitoring",
+      what: "The live model is watched for two things: incoming data that no longer looks like the training data, and accuracy that falls on real deliveries.",
+      fact: (p) => !p.monitoring ? "No report yet" : !aboutLive(p) ? `Last report was for v${p.monitoring.model_version}` : p.monitoring.healthy ? "All healthy" : `${p.monitoring.alerts} alert${p.monitoring.alerts === 1 ? "" : "s"}`,
+      mark: (p) => !aboutLive(p) ? "" : p.monitoring.healthy ? "ok" : "alert",
+      rows: (p) => p.monitoring && [["AUC on real deliveries", fmt.num(p.monitoring.live_auc)], ["Inputs unchanged", `${p.monitoring.stable_inputs} of ${p.monitoring.inputs}`], ["Version checked", `v${p.monitoring.model_version}`], ["Last checked", fmt.time(p.monitoring.created_at)]] },
+    { id: "results", icon: "result", name: "Record results", tool: (p) => p.database, page: "predict",
+      what: "When a parcel arrives, its real result is saved next to the prediction. That shows how good the model really is and becomes new training data.",
+      fact: (p) => `${count(p.results.recorded)} recorded`, mark: (p) => p.results.recorded >= p.results.needed ? "ok" : "",
+      rows: (p) => [["Results recorded", count(p.results.recorded)], ["Needed for retraining", count(p.results.needed)]],
+      extra: (p) => `<div class="fill">${meter(p.results.recorded, 0, p.results.needed)}<small>${p.results.recorded >= p.results.needed ? "Enough to be used in the next retraining" : `${count(p.results.needed - p.results.recorded)} more before they are used`}</small></div>` },
+    { id: "retrain", icon: "repeat", name: "Retrain", tool: "Prefect",
+      what: "Once a week the cycle starts again by itself with the new results. The new model still has to pass the gate.",
+      fact: (p) => `Next: ${new Date(p.retraining.next_run).toLocaleDateString("en", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short" })}`, mark: () => "",
+      rows: (p) => [["Next run", when(p.retraining.next_run)], ["Time zone", "Karachi"], ["Runs when", "the Prefect scheduler is on"]] },
+  ];
+  const loop = $("#loop"), cargo = $("#cargo"), still = matchMedia("(prefers-reduced-motion: reduce)");
+  let stop = 0, road = null, tour = null, wrapTimer;
+
+  STOPS.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "station"; b.style.gridArea = `s${i + 1}`;
+    b.innerHTML = `<span class="disc">${icon(s.icon)}<em hidden></em></span><span class="station-text"><b>${i + 1}. ${s.name}</b><small>—</small></span>`;
+    b.addEventListener("click", () => { endTour(); goTo(i); });
+    loop.append(b);
+  });
+  const stations = $$(".station", loop);
+
+  /* Draw the road through the middle of the discs and remember how far along it each stop is. */
+  function layRoad() {
+    const box = loop.getBoundingClientRect();
+    if (!box.width) return;
+    const pts = stations.map((el) => { const r = $(".disc", el).getBoundingClientRect(); return [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top]; });
+    const [x1, y1] = pts[0], yb = pts[7][1];
+    if (Math.abs(pts[1][1] - y1) > 5) { // phone: one straight road down
+      road = { d: `M${x1} ${y1}V${yb}`, at: pts.map((p) => p[1] - y1), total: yb - y1, closed: false };
+    } else {
+      const r = 44, L = 9, R = box.width - 9, side = yb - y1 - 2 * r, bend = Math.PI * r / 2;
+      const across = R - r - x1, turned = across + 2 * bend + side;
+      road = {
+        d: `M${x1} ${y1}H${R - r}a${r} ${r} 0 0 1 ${r} ${r}v${side}a${r} ${r} 0 0 1 ${-r} ${r}H${L + r}a${r} ${r} 0 0 1 ${-r} ${-r}v${-side}a${r} ${r} 0 0 1 ${r} ${-r}H${x1}`,
+        at: pts.map((p, i) => i < 4 ? p[0] - x1 : turned + (R - r - p[0])),
+        total: turned + (R - L - 2 * r) + 2 * bend + side + (x1 - L - r), closed: true,
+      };
+    }
+    $$("#track path").forEach((p) => p.setAttribute("d", road.d));
+    cargo.style.offsetPath = `path("${road.d}")`;
+    drive(road.at[stop], false);
+  }
+  function drive(dist, animate) {
+    loop.classList.toggle("jump", !animate);
+    cargo.style.offsetDistance = `${dist}px`;
+    const done = $("#track .done");
+    done.style.strokeDasharray = `${road.total} ${road.total + 10}`;
+    done.style.strokeDashoffset = `${road.total - dist}`;
+    if (!animate) loop.getBoundingClientRect(); // apply the jump before the next move
+  }
+  function goTo(i) {
+    const lap = stop === STOPS.length - 1 && i === 0 && road?.closed;
+    clearTimeout(wrapTimer);
+    stop = i;
+    if (road) {
+      drive(lap ? road.total : road.at[i], !still.matches);
+      if (lap) wrapTimer = setTimeout(() => drive(0, false), 1450);
+    }
+    renderStop();
+  }
+
+  function renderStop() {
+    const p = state.pipeline, s = STOPS[stop];
+    stations.forEach((el, i) => { el.classList.toggle("here", i === stop); el.setAttribute("aria-pressed", i === stop); });
+    if (!p) return;
+    const rows = s.rows?.(p) || [];
+    $("#stop").innerHTML = `<div class="stop-about">
+        <h2>${stop + 1}. ${s.name}</h2><p>${s.what}</p>
+        <p class="stop-tool"><span class="muted">Done with</span> <b>${esc(typeof s.tool === "function" ? s.tool(p) : s.tool)}</b></p>
+        ${s.page ? `<a class="btn" href="#${s.page}">Open the ${{ predict: "Predict", monitoring: "Monitoring", history: "Model history" }[s.page]} page</a>` : ""}
+      </div>
+      <div class="stop-facts">${s.chips ? `<ul class="feature-chips">${s.chips(p).map((f) => `<li>${icon(ICONS[f] || "parcel")}${esc(featureName(f))}</li>`).join("")}</ul>` : ""}
+        ${rows.length ? `<dl class="dl">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : s.chips ? "" : `<p class="muted">Nothing here yet.</p>`}${s.extra ? s.extra(p) : ""}</div>`;
+  }
+
+  function renderPipeline() {
+    const p = state.pipeline;
+    if (p) {
+      stations.forEach((el, i) => {
+        const mark = STOPS[i].mark(p), em = $("em", el);
+        $("small", el).textContent = STOPS[i].fact(p);
+        em.hidden = !mark; em.className = mark;
+        em.innerHTML = mark ? icon(mark === "ok" ? "check" : "cross") + `<span class="sr-only">${mark === "ok" ? "Healthy" : "Needs attention"}</span>` : "";
+      });
+      $("#hub-state").className = `state ${p.live?.loaded ? "ok" : "alert"}`;
+      $("#hub-label").textContent = p.live ? "Live model" : "No live model";
+      $("#hub-version").textContent = p.live ? `v${p.live.version}` : "None";
+      const real = aboutLive(p) ? p.monitoring.live_auc : null;
+      $("#hub-text").textContent = !p.live ? "Train a first model to start the cycle."
+        : real != null ? `Scored ${fmt.num(p.live.test_auc)} in testing and ${fmt.num(real)} on real deliveries.` : `Scored ${fmt.num(p.live.test_auc)} in testing.`;
+      const guards = [
+        ["undo", "Rollback", p.previous_version ? `v${p.previous_version} is kept ready. One click puts it back.` : "The replaced model is kept after the first promotion."],
+        ["layers", "Everything is traceable", "Each version records its data, code commit, settings and gate decision."],
+        ["code", "CI/CD on every push", "GitHub Actions runs the tests and a full training, then builds the Docker image."],
+        ["pulse", "Alerts", "Drift or falling accuracy raises an alert on the Monitoring page."],
+      ];
+      $("#guards").innerHTML = guards.map(([i, name, text]) => `<div>${icon(i)}<b>${name}</b><p>${esc(text)}</p></div>`).join("");
+    } else $("#hub-label").textContent = "Could not load";
+    renderStop();
+    layRoad();
+  }
+
+  const tourBtn = $("#tour-btn");
+  const tourLabel = () => { tourBtn.innerHTML = tour ? `${icon("pause")}Stop` : `${icon("play")}Walk through it`; };
+  function endTour() { clearInterval(tour); tour = null; tourLabel(); }
+  tourBtn.addEventListener("click", () => {
+    if (tour) { endTour(); return; }
+    let seen = 0;
+    goTo(0);
+    tour = setInterval(() => {
+      if (++seen >= STOPS.length) { goTo(0); endTour(); return; } // the last move closes the loop
+      goTo(seen);
+    }, 5000);
+    tourLabel();
+  });
+  tourLabel();
+  document.addEventListener("keydown", (e) => {
+    if (currentView() !== "pipeline" || appShell.hidden || e.altKey || e.ctrlKey || e.metaKey) return;
+    const move = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (move) { e.preventDefault(); endTour(); goTo((stop + move + STOPS.length) % STOPS.length); }
   });
 
   // ------------------------------------------------------------------ auth

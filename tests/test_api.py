@@ -258,3 +258,34 @@ def test_remove_one_prediction_then_all(api_client):
 def test_removing_predictions_requires_sign_in(anon_client):
     assert anon_client.delete("/predictions").status_code == 401
     assert anon_client.delete("/predictions/x").status_code == 401
+
+
+def test_pipeline_reports_every_step_of_the_cycle(api_client, trained):
+    body = api_client.get("/pipeline").json()
+    assert body["data"]["passed"] and body["data"]["rows"] > 1000
+    assert body["training"]["versions"] >= 1
+    assert (
+        body["live"]["loaded"]
+        and body["live"]["version"] == api_client.get("/health").json()["model_version"]
+    )
+    assert body["gate"]["promoted"] >= 1
+    assert body["results"]["needed"] == 500
+
+
+def test_pipeline_needs_a_login(anon_client):
+    assert anon_client.get("/pipeline").status_code == 401
+
+
+def test_next_retraining_is_the_coming_monday_at_two():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from backend.interactors.pipeline import next_retraining
+    from shipsafe.config import settings
+
+    karachi = ZoneInfo("Asia/Karachi")
+    monday = datetime(2026, 12, 21, 2, tzinfo=karachi)
+    assert settings.retraining.cron == "0 2 * * 1"
+    assert next_retraining(datetime(2026, 12, 20, 11, tzinfo=karachi)) == monday
+    assert next_retraining(datetime(2026, 12, 21, 1, 59, tzinfo=karachi)) == monday
+    assert next_retraining(monday) == datetime(2026, 12, 28, 2, tzinfo=karachi)

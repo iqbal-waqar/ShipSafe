@@ -61,11 +61,17 @@ class SplitSettings:
 
 @dataclass(frozen=True)
 class RetrainingSettings:
+    run_weekday: int
+    run_hour: int
     min_new_deliveries: int
     test_days: int
     min_test_rows: int
     valid_days: int
     min_valid_rows: int
+
+    @property
+    def cron(self) -> str:
+        return f"0 {self.run_hour} * * {self.run_weekday % 7}"  # cron counts Sunday as 0
 
 
 @dataclass(frozen=True)

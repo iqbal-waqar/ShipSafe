@@ -79,6 +79,7 @@ const API = (() => {
     recordResult: (deliveryId, late) => request("/outcome", { method: "POST", body: { delivery_id: deliveryId, late } }),
     removePrediction: (id) => request(`/predictions/${encodeURIComponent(id)}`, { method: "DELETE" }),
     removeAllPredictions: () => request("/predictions", { method: "DELETE" }),
+    pipeline: () => request("/pipeline"),
     models: () => request("/models"),
     monitoring: () => request("/monitoring/latest"),
     summary: () => request("/predictions/summary"),
