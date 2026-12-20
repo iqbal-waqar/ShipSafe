@@ -42,7 +42,7 @@ Or everything in containers:
 cp .env.example .env
 docker compose up --build                       # mlflow :5000, api + web UI :8000
 docker compose --profile orchestration up       # + Prefect server :4200 and the weekly scheduler
-docker compose --profile https up -d --build     # on a server: adds HTTPS for SITE_DOMAIN from .env
+GIT_COMMIT=$(git rev-parse --short HEAD) docker compose --profile https up -d --build   # on a server: HTTPS for SITE_DOMAIN in .env
 ```
 
 The `trainer` service trains and promotes a first model if the registry is empty, so the API

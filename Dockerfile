@@ -26,6 +26,10 @@ COPY docs/diagnosis_numbers.md ./docs/diagnosis_numbers.md
 COPY data ./data
 RUN pip install --no-deps . && mkdir -p /app/reports /app/mlruns && chown -R shipsafe:shipsafe /app
 
+# Last, so that a new commit does not rebuild the layers above. Saved with every trained model.
+ARG GIT_COMMIT=""
+ENV SHIPSAFE_GIT_COMMIT=$GIT_COMMIT
+
 USER shipsafe
 EXPOSE 8000
 

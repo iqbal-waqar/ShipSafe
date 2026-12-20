@@ -45,6 +45,9 @@ def file_sha256(path: Path) -> str:
 
 
 def git_commit() -> str:
+    """The commit the running code was built from. A Docker image gets it at build time."""
+    if os.environ.get("SHIPSAFE_GIT_COMMIT"):
+        return os.environ["SHIPSAFE_GIT_COMMIT"]
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL, text=True

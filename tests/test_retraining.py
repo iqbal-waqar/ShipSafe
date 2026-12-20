@@ -153,3 +153,10 @@ def test_moved_model_files_load_without_the_originals(tmp_path, live_week):
         "from shipsafe.monitor import scored_test_window as w;"
         "m, v = load_production(); assert len(w(m)[1]) > 1000; a('evaluation/roc_curve.png')",
     )
+
+
+def test_docker_image_reports_the_commit_it_was_built_from(monkeypatch):
+    from shipsafe.tracking import git_commit
+
+    monkeypatch.setenv("SHIPSAFE_GIT_COMMIT", "abc1234")
+    assert git_commit() == "abc1234"
